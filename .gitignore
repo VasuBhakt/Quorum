@@ -1,0 +1,29 @@
+# Environment and secrets
+.env
+*.env
+*.pem
+*.key
+*.token
+
+# Forge
+.forge/
+out/
+dist/
+
+# Go
+bin/
+*.exe
+*.test
+coverage.out
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
