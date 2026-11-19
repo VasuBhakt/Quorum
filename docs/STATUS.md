@@ -12,7 +12,7 @@
 
 | Gate | Target date | Status | Evidence |
 |---|---|---|---|
-| G0 technical | 20 Nov 2026 | Pending | |
+| G0 technical | 20 Nov 2026 | PASSED | S1, S2, S3, S7 verified live on `one-atlas-rixp.atlassian.net` (see task log) |
 | G0 final / hosting | 22 Nov 2026 | Pending | |
 | G1 | 24 Nov 2026 | Pending | |
 | G2 | 27 Nov 2026 | Pending | |
@@ -26,6 +26,9 @@
 
 | Date | Task ID | Result | Evidence / command | Notes |
 |---|---|---|---|---|
+| 2026-11-19 | SPIKE-S1-S3 | End-to-end A2A streaming verified in Jira | `agent/cmd/spike-server/main.go` + Cloudflare tunnel + Forge deploy; live SSE rendered in Rovo Chat | Steps S1 and S3 complete. Live markdown table and task lifecycle stream verified. |
+| 2026-11-19 | SPIKE-S2 | Raw A2A payload & FIT captured | Saved to `docs/spike-raw-request.json` | Captured FIT claims (issuer, audience, principal `712020:0592c12f-8794-41df-9348-94d2ba64a226`, apiBaseUrl). Answers Q1, Q3. |
+| 2026-11-19 | P0-01 / S7 | Accounts, CLI & Enterprise Rovo Site provisioned | `forge site provision` -> `one-atlas-rixp.atlassian.net` (active through 2027-02-17) | Free dev sites lack Rovo; official demo instance has full enterprise Rovo & Agent Studio. Answers Q5. |
 | 2026-11-19 | DOC-POLISH-01 | Documentation consistency pass completed | See `docs/REVISION-NOTES.md` | No code or platform tests were run as part of this pass. |
 
 ## Human actions needed

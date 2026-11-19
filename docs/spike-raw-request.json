@@ -1,0 +1,58 @@
+{
+  "body": {
+    "jsonrpc": "2.0",
+    "id": "1ebad5bd-98f6-421c-87a2-f4672feff9b2",
+    "method": "SendStreamingMessage",
+    "params": {
+      "tenant": "",
+      "message": {
+        "messageId": "2b82c803-bb11-44ed-b27f-8e2146e28c43",
+        "contextId": "ctx-1795107432",
+        "taskId": "",
+        "role": "ROLE_USER",
+        "parts": [
+          {
+            "text": "@Quorum investigate CX-13",
+            "metadata": {},
+            "filename": "",
+            "mediaType": ""
+          }
+        ],
+        "metadata": {},
+        "extensions": [],
+        "referenceTaskIds": []
+      },
+      "configuration": {
+        "acceptedOutputModes": [],
+        "returnImmediately": false
+      },
+      "metadata": {}
+    }
+  },
+  "headers": {
+    "A2a-Version": "1.0",
+    "Accept": "*/*",
+    "Accept-Encoding": "gzip",
+    "Authorization": "[REDACTED_TOKEN len=2332 claims={\"app\":{\"apiBaseUrl\":\"https://api.atlassian.com/ex/jira/974d6bf4-e94a-444e-a71a-b622e95909d1\",\"appVersion\":\"3.0.0\",\"environment\":{\"id\":\"ari:cloud:ecosystem::environment/021e1d66-e13e-4268-b459-94af2a451069/bee0d22f-7f8c-4bb8-a364-18b20af77f6a\",\"type\":\"DEVELOPMENT\"},\"id\":\"ari:cloud:ecosystem::app/021e1d66-e13e-4268-b459-94af2a451069\",\"installation\":{\"contexts\":[{\"apiBaseUrl\":\"https://api.atlassian.com/ex/jira/974d6bf4-e94a-444e-a71a-b622e95909d1\",\"cloudId\":\"974d6bf4-e94a-444e-a71a-b622e95909d1\",\"id\":\"ari:cloud:jira:974d6bf4-e94a-444e-a71a-b622e95909d1:workspace/1bf12375-ef8b-4b18-9c82-158019d0aa86\",\"name\":\"jira\",\"workspaceId\":\"1bf12375-ef8b-4b18-9c82-158019d0aa86\"}],\"id\":\"ari:cloud:ecosystem::installation/020c5ffd-19dd-4e03-b49b-7cc151a2ab32\"},\"installationId\":\"ari:cloud:ecosystem::installation/020c5ffd-19dd-4e03-b49b-7cc151a2ab32\",\"module\":{\"key\":\"quorum-agent-connector\",\"type\":\"rovo:agentConnector\"},\"version\":\"1\"},\"aud\":\"ari:cloud:ecosystem::app/021e1d66-e13e-4268-b459-94af2a451069\",\"context\":{\"cloudId\":\"974d6bf4-e94a-444e-a71a-b622e95909d1\",\"id\":\"ari:cloud:jira::site/974d6bf4-e94a-444e-a71a-b622e95909d1\",\"moduleKey\":\"quorum-agent-connector\",\"userAccess\":{\"enabled\":false,\"hasAccess\":true}},\"exp\":1795107843,\"iat\":1795107818,\"iss\":\"forge/invocation-token\",\"jti\":\"ecc54aec72662b0a948ee37fad68487394cd5506\",\"nbf\":1795107788,\"principal\":\"712020:0592c12f-8794-41df-9348-94d2ba64a226\"}]",
+    "Cdn-Loop": "cloudflare; loops=1; subreqs=1",
+    "Cf-Connecting-Ip": "2401:1d80:321c:3:e519:8692:45c3:59d4",
+    "Cf-Ew-Via": "15",
+    "Cf-Ipcountry": "US",
+    "Cf-Ray": "a5d0ca1bd894706f-BOM",
+    "Cf-Visitor": "{\"scheme\":\"https\"}",
+    "Cf-Warp-Tag-Id": "f2d5ef9e-1af4-4fc4-a23c-08636c1ee03c",
+    "Cf-Worker": "trycloudflare.com",
+    "Connection": "keep-alive",
+    "Content-Length": "464",
+    "Content-Type": "application/json",
+    "User-Agent": "Forge",
+    "X-B3-Sampled": "0",
+    "X-B3-Spanid": "01649ae8f1c110b5",
+    "X-B3-Traceid": "be2e3433936545f9a86b8a022f9465a9",
+    "X-Forwarded-For": "2401:1d80:321c:3:e519:8692:45c3:59d4",
+    "X-Forwarded-Proto": "https"
+  },
+  "method": "POST",
+  "path": "/a2a/json-rpc",
+  "timestamp": "2026-11-19T17:03:38Z"
+}

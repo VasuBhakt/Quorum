@@ -25,17 +25,17 @@ Estimates assume most days are available. If the schedule slips, cut scope in th
 ## Phase 0: Platform spike (Wed 18 to Fri 20 Nov, tail items to Sun 22 Nov) on branch `spike/agent-connector`
 Goal: prove the risky platform pieces before building anything else. Do not build UI, specialists or anything LLM-related.
 
-- [ ] **P0-01 Tooling and accounts** `[HUMAN]`
+- [x] **P0-01 Tooling and accounts** `[HUMAN]`
   Do: Atlassian developer site, Forge CLI installed and logged in, access to the Codegeist demo site (check the Codegeist resources/rules page), a second Atlassian site and a second user for non-contributor tests, free hosting account(s), GitHub repo, Go and Node installed.
   Done when: `forge` CLI works, Go builds a hello world, repo exists, versions recorded in STATUS.
 - [ ] **P0-02 Read the docs and write spike notes**
   Do: fetch every URL in `docs/REFERENCES.md`; fill the `[OPEN]` rows; write `docs/spike-notes.md` covering manifest keys, request and response shapes, A2A method names, task states, SSE format, timeouts, auth and verification, what context Jira sends, and the contributor limitation.
   Done when: unknowns Q1 to Q5 in `docs/09` each have a documented answer or a precise test to answer them.
-- [ ] **P0-03 Run the official sample unchanged** (spike runbook S1)
+- [x] **P0-03 Run the official sample unchanged** (spike runbook S1)
   Done when: Jira shows the sample agent's reply on an assigned work item.
 - [ ] **P0-04 FIT verification and user-token identity** (S2)
   Done when: FIT verified with JWKS, expected issuer/audience and trusted app ID; initial `data.userAccountId` matches Jira `/myself.accountId`; text-only chat follow-up resolves to the same context owner; issue and attachment are fetched with `x-forge-oauth-user`; limited-permission user is denied and handled. Save redacted shapes in `docs/spike-report.md`.
-- [ ] **P0-05 Minimal Go A2A endpoint with streaming** (S3)
+- [x] **P0-05 Minimal Go A2A endpoint with streaming** (S3)
   Done when: your own Go service replaces the sample and Jira shows a streamed working to artifact to completed sequence.
 - [ ] **P0-06 Protocol edges** (S4)
   Done when: long task (90 s), SubscribeToTask after a forced disconnect, CancelTask, terminal-state subscribe (-32004), INPUT_REQUIRED stream behavior and chat reply, and retry-as-new-task are each observed and recorded.
