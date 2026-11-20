@@ -1,0 +1,22 @@
+# Git
+.git
+.gitignore
+
+# Go binaries and cache
+bin/
+*.exe
+*.test
+coverage.out
+
+# Local Forge artifacts
+forge-app/.forge/
+forge-app/out/
+forge-app/dist/
+
+# Dependencies and logs
+node_modules/
+*.log
+
+# Environment files
+.env
+*.env
