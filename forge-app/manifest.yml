@@ -21,6 +21,9 @@ modules:
       remote: quorum-remote
       route:
         path: /a2a/json-rpc
+      auth:
+        appUserToken:
+          enabled: true
 remotes:
   - key: quorum-remote
     baseUrl: https://mit-guaranteed-estimated-ana.trycloudflare.com

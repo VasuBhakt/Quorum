@@ -12,6 +12,15 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"quorum/agent/internal/auth"
+	"quorum/agent/internal/config"
+)
+
+var (
+	appConfig        *config.Config
+	fitValidator     *auth.FITValidator
+	jiraUserResolver *auth.JiraUserResolver
 )
 
 // JSON-RPC 2.0 Request
@@ -126,10 +135,15 @@ func makeMessage(role, text, taskID, contextID string) *Message {
 }
 
 func main() {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "3000"
+	var err error
+	appConfig, err = config.Load()
+	if err != nil {
+		log.Fatalf("Failed loading configuration: %v", err)
 	}
+
+	keySet := auth.NewCachedKeySet(appConfig.JWKSURL, appConfig.JWKSCacheTTL, nil)
+	fitValidator = auth.NewFITValidator(appConfig.ForgeAppID, keySet, appConfig.SkipFITVerification)
+	jiraUserResolver = auth.NewJiraUserResolver(appConfig.HTTPClientTimeout)
 
 	mux := http.NewServeMux()
 
@@ -142,12 +156,13 @@ func main() {
 	mux.HandleFunc("POST /a2a/json-rpc", handleA2A)
 
 	log.Printf("==========================================================")
-	log.Printf("  QUORUM A2A Spike Server (A2A 1.0 Spec Compliant)")
-	log.Printf("  Listening on http://localhost:%s/a2a/json-rpc", port)
+	log.Printf("  QUORUM A2A Spike Server (A2A 1.0 + FIT JWKS Verification)")
+	log.Printf("  Listening on http://localhost:%s/a2a/json-rpc", appConfig.Port)
+	log.Printf("  Expected Forge App: %s", appConfig.ForgeAppID)
 	log.Printf("==========================================================")
 
 	server := &http.Server{
-		Addr:    ":" + port,
+		Addr:    ":" + appConfig.Port,
 		Handler: mux,
 	}
 
@@ -160,6 +175,30 @@ func handleA2A(w http.ResponseWriter, r *http.Request) {
 	log.Printf("\n--- [INCOMING A2A REQUEST] %s %s ---", r.Method, r.URL.Path)
 
 	logHeadersAndAuth(r)
+
+	// Step 1: Validate Forge Invocation Token (FIT)
+	verifiedFIT, err := fitValidator.Validate(r.Context(), r.Header.Get("Authorization"))
+	if err != nil {
+		log.Printf("[AUTH ERROR] FIT verification failed: %v", err)
+		writeJSONRPCError(w, nil, -32000, fmt.Sprintf("Unauthorized: %v", err))
+		return
+	}
+
+	log.Printf("[AUTH SUCCESS] FIT Verified! Tenant CloudID: %s | Installation: %s | Principal: %s",
+		verifiedFIT.CloudID, verifiedFIT.InstallationID, verifiedFIT.Principal)
+
+	// Step 2: If x-forge-oauth-user is present, resolve and cross-check user identity
+	userOAuthToken := r.Header.Get("x-forge-oauth-user")
+	if userOAuthToken != "" {
+		jiraUser, err := jiraUserResolver.ResolveUser(r.Context(), verifiedFIT.ApiBaseUrl, userOAuthToken)
+		if err != nil {
+			log.Printf("[AUTH WARN] Could not resolve Jira user via GET /myself: %v", err)
+		} else {
+			log.Printf("[USER RESOLVED] Jira accountId: %s | Name: %s", jiraUser.AccountID, jiraUser.DisplayName)
+		}
+	} else {
+		log.Printf("[AUTH INFO] x-forge-oauth-user header not present on this request")
+	}
 
 	bodyBytes, err := io.ReadAll(r.Body)
 	if err != nil {

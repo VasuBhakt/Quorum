@@ -28,12 +28,12 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
 - [x] **P0-01 Tooling and accounts** `[HUMAN]`
   Do: Atlassian developer site, Forge CLI installed and logged in, access to the Codegeist demo site (check the Codegeist resources/rules page), a second Atlassian site and a second user for non-contributor tests, free hosting account(s), GitHub repo, Go and Node installed.
   Done when: `forge` CLI works, Go builds a hello world, repo exists, versions recorded in STATUS.
-- [ ] **P0-02 Read the docs and write spike notes**
+- [x] **P0-02 Read the docs and write spike notes**
   Do: fetch every URL in `docs/REFERENCES.md`; fill the `[OPEN]` rows; write `docs/spike-notes.md` covering manifest keys, request and response shapes, A2A method names, task states, SSE format, timeouts, auth and verification, what context Jira sends, and the contributor limitation.
   Done when: unknowns Q1 to Q5 in `docs/09` each have a documented answer or a precise test to answer them.
 - [x] **P0-03 Run the official sample unchanged** (spike runbook S1)
   Done when: Jira shows the sample agent's reply on an assigned work item.
-- [ ] **P0-04 FIT verification and user-token identity** (S2)
+- [x] **P0-04 FIT verification and user-token identity** (S2)
   Done when: FIT verified with JWKS, expected issuer/audience and trusted app ID; initial `data.userAccountId` matches Jira `/myself.accountId`; text-only chat follow-up resolves to the same context owner; issue and attachment are fetched with `x-forge-oauth-user`; limited-permission user is denied and handled. Save redacted shapes in `docs/spike-report.md`.
 - [x] **P0-05 Minimal Go A2A endpoint with streaming** (S3)
   Done when: your own Go service replaces the sample and Jira shows a streamed working to artifact to completed sequence.

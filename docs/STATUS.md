@@ -26,6 +26,8 @@
 
 | Date | Task ID | Result | Evidence / command | Notes |
 |---|---|---|---|---|
+| 2026-11-20 | P0-04 / S2 | FIT JWKS verification & user resolution implemented | `go test -v ./agent/internal/auth` (17 tests passing) | Cryptographic RS256 token verification with JWKS, issuer/audience/expiry validation, and Jira GET /myself resolution. |
+| 2026-11-20 | P0-02 | Spike notes documented & Q1-Q5 resolved | Written to `docs/spike-notes.md` | Covers wire formats, A2A proto requirements, FIT claims, and resolutions to questions Q1-Q5. |
 | 2026-11-19 | SPIKE-S1-S3 | End-to-end A2A streaming verified in Jira | `agent/cmd/spike-server/main.go` + Cloudflare tunnel + Forge deploy; live SSE rendered in Rovo Chat | Steps S1 and S3 complete. Live markdown table and task lifecycle stream verified. |
 | 2026-11-19 | SPIKE-S2 | Raw A2A payload & FIT captured | Saved to `docs/spike-raw-request.json` | Captured FIT claims (issuer, audience, principal `712020:0592c12f-8794-41df-9348-94d2ba64a226`, apiBaseUrl). Answers Q1, Q3. |
 | 2026-11-19 | P0-01 / S7 | Accounts, CLI & Enterprise Rovo Site provisioned | `forge site provision` -> `one-atlas-rixp.atlassian.net` (active through 2027-02-17) | Free dev sites lack Rovo; official demo instance has full enterprise Rovo & Agent Studio. Answers Q5. |

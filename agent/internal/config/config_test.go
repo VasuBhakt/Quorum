@@ -1,0 +1,85 @@
+package config_test
+
+import (
+	"os"
+	"testing"
+	"time"
+
+	"quorum/agent/internal/config"
+)
+
+func TestConfig_Defaults(t *testing.T) {
+	// Clear relevant env vars to test defaults
+	envVars := []string{"PORT", "FORGE_APP_ID", "FORGE_JWKS_URL", "FORGE_JWKS_CACHE_TTL", "HTTP_CLIENT_TIMEOUT", "SKIP_FIT_VERIFICATION"}
+	for _, k := range envVars {
+		orig := os.Getenv(k)
+		defer os.Setenv(k, orig)
+		os.Unsetenv(k)
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("unexpected error loading defaults: %v", err)
+	}
+
+	if cfg.Port != "3000" {
+		t.Errorf("expected default Port 3000, got %s", cfg.Port)
+	}
+	if cfg.ForgeAppID != "ari:cloud:ecosystem::app/021e1d66-e13e-4268-b459-94af2a451069" {
+		t.Errorf("unexpected default ForgeAppID: %s", cfg.ForgeAppID)
+	}
+	if cfg.JWKSURL != "https://forge.cdn.prod.atlassian-dev.net/.well-known/jwks.json" {
+		t.Errorf("unexpected default JWKSURL: %s", cfg.JWKSURL)
+	}
+	if cfg.JWKSCacheTTL != 1*time.Hour {
+		t.Errorf("expected 1h cache TTL, got %v", cfg.JWKSCacheTTL)
+	}
+	if cfg.HTTPClientTimeout != 10*time.Second {
+		t.Errorf("expected 10s HTTP timeout, got %v", cfg.HTTPClientTimeout)
+	}
+	if cfg.SkipFITVerification != false {
+		t.Errorf("expected default SkipFITVerification to be false")
+	}
+}
+
+func TestConfig_Overrides(t *testing.T) {
+	os.Setenv("PORT", "8080")
+	os.Setenv("FORGE_APP_ID", "ari:cloud:ecosystem::app/custom-id")
+	os.Setenv("FORGE_JWKS_URL", "https://example.com/jwks.json")
+	os.Setenv("FORGE_JWKS_CACHE_TTL", "30m")
+	os.Setenv("HTTP_CLIENT_TIMEOUT", "5s")
+	os.Setenv("SKIP_FIT_VERIFICATION", "true")
+
+	defer func() {
+		os.Unsetenv("PORT")
+		os.Unsetenv("FORGE_APP_ID")
+		os.Unsetenv("FORGE_JWKS_URL")
+		os.Unsetenv("FORGE_JWKS_CACHE_TTL")
+		os.Unsetenv("HTTP_CLIENT_TIMEOUT")
+		os.Unsetenv("SKIP_FIT_VERIFICATION")
+	}()
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("unexpected error loading overrides: %v", err)
+	}
+
+	if cfg.Port != "8080" {
+		t.Errorf("expected Port 8080, got %s", cfg.Port)
+	}
+	if cfg.ForgeAppID != "ari:cloud:ecosystem::app/custom-id" {
+		t.Errorf("expected custom ForgeAppID, got %s", cfg.ForgeAppID)
+	}
+	if cfg.JWKSURL != "https://example.com/jwks.json" {
+		t.Errorf("expected custom JWKSURL, got %s", cfg.JWKSURL)
+	}
+	if cfg.JWKSCacheTTL != 30*time.Minute {
+		t.Errorf("expected 30m cache TTL, got %v", cfg.JWKSCacheTTL)
+	}
+	if cfg.HTTPClientTimeout != 5*time.Second {
+		t.Errorf("expected 5s timeout, got %v", cfg.HTTPClientTimeout)
+	}
+	if cfg.SkipFITVerification != true {
+		t.Errorf("expected SkipFITVerification to be true")
+	}
+}
