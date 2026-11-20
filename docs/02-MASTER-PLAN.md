@@ -37,7 +37,7 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
   Done when: FIT verified with JWKS, expected issuer/audience and trusted app ID; initial `data.userAccountId` matches Jira `/myself.accountId`; text-only chat follow-up resolves to the same context owner; issue and attachment are fetched with `x-forge-oauth-user`; limited-permission user is denied and handled. Save redacted shapes in `docs/spike-report.md`.
 - [x] **P0-05 Minimal Go A2A endpoint with streaming** (S3)
   Done when: your own Go service replaces the sample and Jira shows a streamed working to artifact to completed sequence.
-- [ ] **P0-06 Protocol edges** (S4)
+- [x] **P0-06 Protocol edges** (S4)
   Done when: long task (90 s), SubscribeToTask after a forced disconnect, CancelTask, terminal-state subscribe (-32004), INPUT_REQUIRED stream behavior and chat reply, and retry-as-new-task are each observed and recorded.
 - [ ] **P0-07 Hosting and persistence options** (S5)
   Done when: free hosts, Forge storage over REST, Forge container services (Preview) and a free managed DB are evaluated against the S5 criteria; an external uptime check has run 24 hours; zero spend confirmed.

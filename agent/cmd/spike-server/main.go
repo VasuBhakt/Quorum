@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"quorum/agent/internal/a2a"
 	"quorum/agent/internal/auth"
 	"quorum/agent/internal/config"
 )
@@ -21,118 +21,9 @@ var (
 	appConfig        *config.Config
 	fitValidator     *auth.FITValidator
 	jiraUserResolver *auth.JiraUserResolver
+	a2aHandler       *a2a.Handler
+	taskStore        a2a.TaskStore
 )
-
-// JSON-RPC 2.0 Request
-type JSONRPCRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      interface{}     `json:"id"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params"`
-}
-
-type InboundMessagePart struct {
-	Text      string `json:"text"`
-	MediaType string `json:"mediaType,omitempty"`
-}
-
-type InboundMessage struct {
-	MessageID string               `json:"messageId"`
-	ContextID string               `json:"contextId"`
-	TaskID    string               `json:"taskId"`
-	Role      string               `json:"role"`
-	Parts     []InboundMessagePart `json:"parts"`
-}
-
-type InboundParams struct {
-	Tenant  string         `json:"tenant"`
-	Message InboundMessage `json:"message"`
-}
-
-// JSON-RPC 2.0 Response
-type JSONRPCResponse struct {
-	JSONRPC string      `json:"jsonrpc"`
-	ID      interface{} `json:"id"`
-	Result  interface{} `json:"result,omitempty"`
-	Error   interface{} `json:"error,omitempty"`
-}
-
-// A2A 1.0 Data Structures (strictly matching a2a.proto)
-type Part struct {
-	Text      string                 `json:"text"`
-	MediaType string                 `json:"mediaType,omitempty"`
-	Metadata  map[string]interface{} `json:"metadata,omitempty"`
-}
-
-type Message struct {
-	MessageID string `json:"messageId"`
-	ContextID string `json:"contextId,omitempty"`
-	TaskID    string `json:"taskId,omitempty"`
-	Role      string `json:"role"`
-	Parts     []Part `json:"parts"`
-}
-
-type TaskStatus struct {
-	State   string   `json:"state"`
-	Message *Message `json:"message,omitempty"`
-}
-
-type Task struct {
-	ID        string     `json:"id"`
-	ContextID string     `json:"contextId,omitempty"`
-	Status    TaskStatus `json:"status"`
-}
-
-type StatusUpdateEvent struct {
-	TaskID    string     `json:"taskId"`
-	ContextID string     `json:"contextId,omitempty"`
-	Status    TaskStatus `json:"status"`
-}
-
-type Artifact struct {
-	ArtifactID  string `json:"artifactId"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Parts       []Part `json:"parts"`
-}
-
-type ArtifactUpdateEvent struct {
-	TaskID    string    `json:"taskId"`
-	ContextID string    `json:"contextId,omitempty"`
-	Artifact  *Artifact `json:"artifact"`
-	Append    bool      `json:"append,omitempty"`
-	LastChunk bool      `json:"lastChunk,omitempty"`
-}
-
-type StreamResponse struct {
-	Task           *Task                `json:"task,omitempty"`
-	Message        *Message             `json:"message,omitempty"`
-	StatusUpdate   *StatusUpdateEvent   `json:"statusUpdate,omitempty"`
-	ArtifactUpdate *ArtifactUpdateEvent `json:"artifactUpdate,omitempty"`
-}
-
-func newUUID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
-}
-
-func makeMessage(role, text, taskID, contextID string) *Message {
-	return &Message{
-		MessageID: newUUID(),
-		ContextID: contextID,
-		TaskID:    taskID,
-		Role:      role,
-		Parts: []Part{
-			{
-				Text:      text,
-				MediaType: "text/markdown",
-			},
-		},
-	}
-}
 
 func main() {
 	var err error
@@ -144,6 +35,9 @@ func main() {
 	keySet := auth.NewCachedKeySet(appConfig.JWKSURL, appConfig.JWKSCacheTTL, nil)
 	fitValidator = auth.NewFITValidator(appConfig.ForgeAppID, keySet, appConfig.SkipFITVerification)
 	jiraUserResolver = auth.NewJiraUserResolver(appConfig.HTTPClientTimeout)
+
+	taskStore = a2a.NewMemoryTaskStore()
+	a2aHandler = a2a.NewHandler(taskStore)
 
 	mux := http.NewServeMux()
 
@@ -180,14 +74,14 @@ func handleA2A(w http.ResponseWriter, r *http.Request) {
 	verifiedFIT, err := fitValidator.Validate(r.Context(), r.Header.Get("Authorization"))
 	if err != nil {
 		log.Printf("[AUTH ERROR] FIT verification failed: %v", err)
-		writeJSONRPCError(w, nil, -32000, fmt.Sprintf("Unauthorized: %v", err))
+		a2a.WriteJSONRPCError(w, nil, a2a.ErrCodeUnauthorized, fmt.Sprintf("Unauthorized: %v", err))
 		return
 	}
 
 	log.Printf("[AUTH SUCCESS] FIT Verified! Tenant CloudID: %s | Installation: %s | Principal: %s",
 		verifiedFIT.CloudID, verifiedFIT.InstallationID, verifiedFIT.Principal)
 
-	// Step 2: If x-forge-oauth-user is present, resolve and cross-check user identity
+	// Step 2: If x-forge-oauth-user is present, resolve user identity
 	userOAuthToken := r.Header.Get("x-forge-oauth-user")
 	if userOAuthToken != "" {
 		jiraUser, err := jiraUserResolver.ResolveUser(r.Context(), verifiedFIT.ApiBaseUrl, userOAuthToken)
@@ -210,188 +104,17 @@ func handleA2A(w http.ResponseWriter, r *http.Request) {
 
 	saveCapturedRequest(r, bodyBytes)
 
-	var req JSONRPCRequest
+	var req a2a.JSONRPCRequest
 	if err := json.Unmarshal(bodyBytes, &req); err != nil {
 		log.Printf("[ERROR] Invalid JSON-RPC: %v", err)
-		writeJSONRPCError(w, nil, -32700, "Parse error")
+		a2a.WriteJSONRPCError(w, nil, a2a.ErrCodeParseError, "Parse error")
 		return
 	}
 
-	var params InboundParams
-	_ = json.Unmarshal(req.Params, &params)
+	log.Printf("[JSON-RPC] Method: %s | ID: %v", req.Method, req.ID)
 
-	contextID := params.Message.ContextID
-	if contextID == "" {
-		contextID = fmt.Sprintf("ctx-%s", newUUID()[:8])
-	}
-
-	taskID := params.Message.TaskID
-	if taskID == "" {
-		taskID = fmt.Sprintf("task-%s", newUUID()[:8])
-	}
-
-	log.Printf("[JSON-RPC] Method: %s | ID: %v | Context: %s | Task: %s", req.Method, req.ID, contextID, taskID)
-
-	switch req.Method {
-	case "SendStreamingMessage":
-		handleStreamingMessage(w, req.ID, taskID, contextID)
-	case "SendMessage":
-		handleSendMessage(w, req.ID, taskID, contextID)
-	case "GetTask":
-		handleGetTask(w, req.ID, taskID, contextID)
-	default:
-		log.Printf("[WARN] Unknown method: %s", req.Method)
-		writeJSONRPCError(w, req.ID, -32601, fmt.Sprintf("Method not found: %s", req.Method))
-	}
-}
-
-func handleStreamingMessage(w http.ResponseWriter, reqID interface{}, taskID, contextID string) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-
-	sendEvent := func(res StreamResponse) {
-		payload := JSONRPCResponse{
-			JSONRPC: "2.0",
-			ID:      reqID,
-			Result:  res,
-		}
-		data, _ := json.Marshal(payload)
-		fmt.Fprintf(w, "data: %s\n\n", data)
-		flusher.Flush()
-		log.Printf("[SSE EVENT SENT] %s", string(data))
-	}
-
-	log.Printf("[STREAM START] Task %s initiated", taskID)
-
-	// Event 1: Initial task snapshot
-	sendEvent(StreamResponse{
-		Task: &Task{
-			ID:        taskID,
-			ContextID: contextID,
-			Status: TaskStatus{
-				State:   "TASK_STATE_SUBMITTED",
-				Message: makeMessage("ROLE_AGENT", "Task acknowledged. Starting Quorum investigation...", taskID, contextID),
-			},
-		},
-	})
-	time.Sleep(500 * time.Millisecond)
-
-	// Event 2: Status update to WORKING
-	sendEvent(StreamResponse{
-		StatusUpdate: &StatusUpdateEvent{
-			TaskID:    taskID,
-			ContextID: contextID,
-			Status: TaskStatus{
-				State:   "TASK_STATE_WORKING",
-				Message: makeMessage("ROLE_AGENT", "### 🔍 Quorum Specialists Active\nInvestigating metrics step-change, error log signatures, and rollback runbooks in parallel...", taskID, contextID),
-			},
-		},
-	})
-	time.Sleep(1 * time.Second)
-
-	// Event 3: Diagnostic Artifact
-	sendEvent(StreamResponse{
-		ArtifactUpdate: &ArtifactUpdateEvent{
-			TaskID:    taskID,
-			ContextID: contextID,
-			Artifact: &Artifact{
-				ArtifactID:  "evidence-brief-001",
-				Name:        "Quorum Diagnostic Consensus Brief",
-				Description: "Evidence correlation for deployment release-2.8.1",
-				Parts: []Part{
-					{
-						Text: "## Specialist Consensus Findings\n\n" +
-							"| Specialist | Finding | Confidence | Quorum Vote |\n" +
-							"|---|---|---|---|\n" +
-							"| **Telemetry** | Error rate jumped 0.4% -> 7.9% post-deploy | High (p < 0.001) | SUPPORTED |\n" +
-							"| **Logs** | Database connection timeout signature dominates 88% errors | High | SUPPORTED |\n" +
-							"| **Runbook** | Procedure `checkout-rollback` verified; DB check passed | Ready | N/A (Recovery) |\n\n" +
-							"> **Quorum Rule Result:** 2 agreeing diagnostic specialists, 0 contradictions -> **DIAGNOSIS: SUPPORTED**",
-						MediaType: "text/markdown",
-					},
-				},
-			},
-		},
-	})
-	time.Sleep(1 * time.Second)
-
-	// Event 4: Terminal status update (TASK_STATE_COMPLETED)
-	sendEvent(StreamResponse{
-		StatusUpdate: &StatusUpdateEvent{
-			TaskID:    taskID,
-			ContextID: contextID,
-			Status: TaskStatus{
-				State: "TASK_STATE_COMPLETED",
-				Message: makeMessage("ROLE_AGENT", "### 🛡️ Remediation Gated: Action Required\n\n"+
-					"Quorum proposes a controlled, simulated rollback to `release-2.8.0`.\n\n"+
-					"**Prerequisites:**\n"+
-					"- [x] `db-compatibility-check`: Satisfied (blocking)\n"+
-					"- [ ] `notify-db-owner-notice`: Advisory notice acknowledged\n\n"+
-					"To execute simulated remediation, reply in this chat:\n"+
-					"`CONFIRM-RECOVERY-8f4b`", taskID, contextID),
-			},
-		},
-	})
-
-	log.Printf("[STREAM COMPLETE] Task %s reached COMPLETED state. Closing connection.", taskID)
-}
-
-func handleSendMessage(w http.ResponseWriter, reqID interface{}, taskID, contextID string) {
-	w.Header().Set("Content-Type", "application/json")
-	resp := JSONRPCResponse{
-		JSONRPC: "2.0",
-		ID:      reqID,
-		Result: StreamResponse{
-			Task: &Task{
-				ID:        taskID,
-				ContextID: contextID,
-				Status: TaskStatus{
-					State:   "TASK_STATE_COMPLETED",
-					Message: makeMessage("ROLE_AGENT", "Quorum analysis complete.", taskID, contextID),
-				},
-			},
-		},
-	}
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func handleGetTask(w http.ResponseWriter, reqID interface{}, taskID, contextID string) {
-	w.Header().Set("Content-Type", "application/json")
-	resp := JSONRPCResponse{
-		JSONRPC: "2.0",
-		ID:      reqID,
-		Result: Task{
-			ID:        taskID,
-			ContextID: contextID,
-			Status: TaskStatus{
-				State:   "TASK_STATE_COMPLETED",
-				Message: makeMessage("ROLE_AGENT", "Quorum analysis complete.", taskID, contextID),
-			},
-		},
-	}
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func writeJSONRPCError(w http.ResponseWriter, reqID interface{}, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	resp := JSONRPCResponse{
-		JSONRPC: "2.0",
-		ID:      reqID,
-		Error: map[string]interface{}{
-			"code":    code,
-			"message": message,
-		},
-	}
-	_ = json.NewEncoder(w).Encode(resp)
+	// Dispatch request using compliant a2a.Handler
+	a2aHandler.Dispatch(w, r, &req)
 }
 
 func logHeadersAndAuth(r *http.Request) {
