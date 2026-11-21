@@ -45,7 +45,7 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
   Done when: app deployed to the production environment, installed via link on a second site, and a user who is not an app contributor can assign the agent and get a reply. This is the most likely surprise.
 - [x] **P0-09 Rovo visibility and install trigger** (S7, S8)
   Done when: you know the assign and chat behavior on a free dev site, a Forge demo dev site and the Codegeist demo site, and the installed webhook is received, verified and stored with auto-provisioning working.
-- [ ] **P0-10 Gate G0 decision** `[HUMAN]` (S9)
+- [x] **P0-10 Gate G0 decision** `[HUMAN]` (S9)
   Done when: `docs/spike-report.md` has all evidence and the human records GO / NO-GO. On GO: update ADR-001, ADR-005, ADR-010, ADR-011, ADR-012 and ADR-014 as appropriate; merge spike to `main`. On NO-GO: follow `docs/03` and start `docs/08`.
 
 ---

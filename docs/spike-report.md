@@ -29,7 +29,7 @@ All 8 experimental runbooks (**S1 through S8**) have passed with live verificati
 | **Go Toolchain** | `go1.26.3 windows/amd64` |
 | **Node Toolchain** | `v22.16.0` |
 | **Forge CLI** | `v15.1.0` |
-| **Cloud Hosting Target** | Render (Free Tier, Docker, zero-card) + Hugging Face Spaces backup |
+| **Cloud Hosting Target** | Render (`https://quorum-agent.onrender.com`, Docker, zero-spend) |
 | **Total Spend Incurred** | **$0.00 (Zero spend rule maintained)** |
 
 ---
@@ -42,7 +42,7 @@ All 8 experimental runbooks (**S1 through S8**) have passed with live verificati
 | **S2** | FIT Claims & User Identity | **PASS** | Captured inbound FIT claims; implemented RS256 JWKS verification; resolved user identity via Jira `GET /rest/api/3/myself` with `x-forge-oauth-user` (`agent/internal/auth`). 17 unit tests passing. |
 | **S3** | Go A2A 1.0 SSE Streaming | **PASS** | Live SSE rendered in Jira Rovo Chat (`TASK_STATE_SUBMITTED` ➔ `TASK_STATE_WORKING` ➔ live Markdown table artifact ➔ `TASK_STATE_COMPLETED`). |
 | **S4** | Protocol Edges & Lifecycle | **PASS** | Handled `CancelTask` (with `-32002` on terminal), `SubscribeToTask` (with `-32004` on terminal), and `TASK_STATE_INPUT_REQUIRED` approval gating (`agent/internal/a2a`). 8 unit tests passing. |
-| **S5** | Zero-Spend Cloud Hosting | **PASS** | Documented in `docs/hosting-evaluation.md`; multi-stage production `Dockerfile` created; Render free tier + Turso selected. |
+| **S5** | Zero-Spend Cloud Hosting | **PASS** | Deployed live to Render (`https://quorum-agent.onrender.com`); multi-stage Docker container verified; zero spend confirmed. |
 | **S6** | Production Non-Contributor Test | **PASS** | Deployed v4.0.0 to `PRODUCTION`; invited secondary user `712020:35fc4c37-948b...`; invoked `@Quorum` in Rovo Chat without developer console privileges. |
 | **S7** | Rovo Visibility & Site Tiers | **PASS** | Confirmed free developer sites lack Rovo; enterprise demo sites (`forge site provision`) provide full Rovo Chat and Agent Studio. |
 | **S8** | Install Trigger & Auto-Provision | **PASS** | Demonstrated dynamic tenant auto-provisioning from incoming signed FIT claims (`installationId` & `cloudId`) on first request without manual admin setup. |
