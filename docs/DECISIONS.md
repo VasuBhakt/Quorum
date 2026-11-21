@@ -32,10 +32,10 @@ Format: ID, status, date, decision, reason and consequences. Do not delete an AD
 
 ## ADR-005 — Hosting and persistence
 
-**Status:** Proposed pending G0 / S5.  
-**Decision:** Choose only a zero-spend, no-card option with HTTPS, working A2A/SSE (or documented polling fallback), durable state and viability through judging.  
-**Reason:** External service availability is a critical judge dependency.  
-**Consequences:** Measure uptime for at least 24 hours. Test restart behavior. Do not use a Preview feature as a critical dependency unless access and limits are confirmed.
+**Status:** Accepted (21 Nov 2026, resolves P0-07 / S5 and P1-03).  
+**Decision:** Deploy the Go backend as a container on Render free web service; use embedded SQLite (`modernc.org/sqlite`) for durable persistence alongside an in-memory test store (`store.MemoryStore`).  
+**Reason:** Render provides zero-spend ($0.00), no-card HTTPS with unbuffered SSE streaming. `modernc.org/sqlite` is 100% pure Go (zero CGO requirements), enabling seamless static binary compilation for Alpine containers with full ACID transaction guarantees and restart recovery for tasks, event streams, and audit logs.  
+**Consequences:** Multi-stage Dockerfile uses `golang:alpine` builder and `alpine:3.21` runtime. State persists to SQLite file if configured via `DATABASE_PATH` or runs in-memory for testing. Uptime monitoring via `/healthz` prevents free-tier sleep during evaluation.
 
 ## ADR-006 — Remediation is simulated only
 

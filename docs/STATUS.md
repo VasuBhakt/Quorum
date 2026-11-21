@@ -26,6 +26,7 @@
 
 | Date | Task ID | Result | Evidence / command | Notes |
 |---|---|---|---|---|
+| 2026-11-21 | P1-03 | Store interface + SQLite & Memory implementations | `go test -v ./agent/internal/store` (4 test suites passing, restart recovery verified) | Created `agent/internal/store/` package with `Store` interface, `MemoryStore`, durable pure-Go `SQLiteStore` (modernc.org/sqlite), and `A2AAdapter`. Full restart recovery verified across tasks, SSE events, and append-only audit entries. |
 | 2026-11-21 | P1-02 | A2A methods & JSON-RPC handler formalized | `go test -v ./agent/internal/a2a` (22 tests passing) & `go vet ./...` | Implemented full JSON-RPC HTTP ServeHTTP, Dispatch, and methods (SendMessage, SendStreamingMessage, GetTask, SubscribeToTask, CancelTask). Enforces one active task per context, new-context-on-no-contextId, terminal immutability (-32002, -32004), and initial TASK_STATE_SUBMITTED. |
 | 2026-11-21 | P1-01 | Production skeleton, Makefile & cmd/server merged to main | `make test` & `go vet ./...` passing (27 tests) | Created `agent/cmd/server/main.go`, `Makefile`, and updated `Dockerfile`. Clean production layout established on `main`. |
 | 2026-11-21 | P0-09 / S7-S8 | Rovo visibility & auto-provisioning verified | `one-atlas-rixp.atlassian.net` (demo site) + FIT tenant claims | Rovo requires enterprise demo site (documented). Dynamic tenant provisioning verified via FIT installationId/cloudId claims. |
