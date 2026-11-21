@@ -31,6 +31,10 @@ type Config struct {
 	// SkipFITVerification allows disabling token signature verification in local integration tests.
 	// MUST remain false in all production and staging environments.
 	SkipFITVerification bool
+
+	// DatabasePath is the path to the SQLite database file for durable persistence (e.g. "quorum.db" or ":memory:").
+	// If empty, an in-memory task store is used.
+	DatabasePath string
 }
 
 // Load reads configuration from environment variables, falling back to sensible defaults.
@@ -43,6 +47,7 @@ func Load() (*Config, error) {
 		JWKSCacheTTL:        getDurationEnv("FORGE_JWKS_CACHE_TTL", 1*time.Hour),
 		HTTPClientTimeout:   getDurationEnv("HTTP_CLIENT_TIMEOUT", 10*time.Second),
 		SkipFITVerification: getBoolEnv("SKIP_FIT_VERIFICATION", false),
+		DatabasePath:        getEnv("DATABASE_PATH", ""),
 	}
 
 	if cfg.Port == "" {

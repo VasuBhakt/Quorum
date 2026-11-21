@@ -17,6 +17,7 @@ import (
 	"quorum/agent/internal/a2a"
 	"quorum/agent/internal/auth"
 	"quorum/agent/internal/config"
+	"quorum/agent/internal/store"
 )
 
 func main() {
@@ -35,8 +36,23 @@ func main() {
 	// 4. Initialize Jira user identity resolver
 	jiraUserResolver := auth.NewJiraUserResolver(cfg.HTTPClientTimeout)
 
-	// 5. Initialize Task Store and A2A Protocol Handler
-	taskStore := a2a.NewMemoryTaskStore()
+	// 5. Initialize Storage and A2A Protocol Handler
+	var underlyingStore store.Store
+	if cfg.DatabasePath != "" {
+		sqliteStore, err := store.NewSQLiteStore(cfg.DatabasePath)
+		if err != nil {
+			log.Fatalf("[FATAL] Failed to initialize SQLite store at %s: %v", cfg.DatabasePath, err)
+		}
+		defer sqliteStore.Close()
+		log.Printf("[STORAGE] Initialized durable SQLite persistence at %s", cfg.DatabasePath)
+		underlyingStore = sqliteStore
+	} else {
+		log.Printf("[STORAGE] Initialized in-memory task store")
+		underlyingStore = store.NewMemoryStore()
+		defer underlyingStore.Close()
+	}
+
+	taskStore := store.NewA2AAdapter(underlyingStore, "", "", "")
 	a2aHandler := a2a.NewHandler(taskStore)
 
 	// 6. Setup HTTP Router
