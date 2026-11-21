@@ -26,6 +26,7 @@
 
 | Date | Task ID | Result | Evidence / command | Notes |
 |---|---|---|---|---|
+| 2026-11-21 | P1-01 | Production skeleton, Makefile & cmd/server merged to main | `make test` & `go vet ./...` passing (27 tests) | Created `agent/cmd/server/main.go`, `Makefile`, and updated `Dockerfile`. Clean production layout established on `main`. |
 | 2026-11-21 | P0-09 / S7-S8 | Rovo visibility & auto-provisioning verified | `one-atlas-rixp.atlassian.net` (demo site) + FIT tenant claims | Rovo requires enterprise demo site (documented). Dynamic tenant provisioning verified via FIT installationId/cloudId claims. |
 | 2026-11-21 | P0-08 / S6 | Production deploy & non-contributor invocation verified | Forge v4.0.0 in `PRODUCTION`; non-contributor `712020:35fc4c37-948b-49fd-bd70-6a24937c494f` | Invocation succeeded in Rovo Chat. Token verified, user identity resolved via Jira `GET /myself`, and live A2A stream received. |
 | 2026-11-20 | P0-07 / S5 | Hosting and persistence evaluated; Dockerfile created | Documented in `docs/hosting-evaluation.md` & `Dockerfile` | Render selected as primary free/no-card candidate; Docker container built for zero lock-in; in-process store + Turso evaluated. |

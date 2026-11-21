@@ -21,7 +21,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
     -ldflags="-w -s" \
     -o /bin/quorum-server \
-    ./agent/cmd/spike-server
+    ./agent/cmd/server
 
 # Final runtime stage
 FROM alpine:3.21

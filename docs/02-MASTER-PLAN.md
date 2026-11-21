@@ -51,7 +51,7 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
 ---
 
 ## Phase 1: Protocol core (Sat 21 to Tue 24 Nov), gate G1
-- [ ] **P1-01 Repo skeleton merged to main**
+- [x] **P1-01 Repo skeleton merged to main**
   Do: create the layout from `docs/01` section 13, Makefile (`make test`, `make lint`, `make run`), `go vet`, `.env.example`.
   Done when: `make test` runs green on an empty suite.
 - [ ] **P1-02 A2A methods and JSON-RPC handler** (`agent/internal/a2a`)
