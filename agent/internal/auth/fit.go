@@ -108,6 +108,16 @@ func NewFITValidator(expectedAppID string, keys KeyProvider, skipVerification bo
 
 // Validate parses and cryptographically validates the token from the HTTP Authorization header.
 func (v *FITValidator) Validate(ctx context.Context, authHeader string) (*VerifiedFIT, error) {
+	// For local offline development with SKIP_FIT_VERIFICATION=true, allow bypassing the header
+	if v.skipFITVerification && (authHeader == "" || authHeader == "Bearer dummy") {
+		return &VerifiedFIT{
+			AppID:           v.expectedAppID,
+			InstallationID:  "dev-local-installation",
+			CloudID:         "dev-local-cloud",
+			EnvironmentType: "DEVELOPMENT",
+		}, nil
+	}
+
 	if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
 		return nil, ErrMissingAuthHeader
 	}
