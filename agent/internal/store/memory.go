@@ -1,0 +1,198 @@
+// Package store defines the persistence abstractions, domain records, and durable storage
+// engines (SQLite and In-Memory) for the Quorum incident response agent.
+package store
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"quorum/agent/internal/a2a"
+)
+
+// MemoryStore is an in-memory, thread-safe implementation of Store.
+// It is intended for fast isolated unit testing, local benchmarking, and ephemeral runs.
+type MemoryStore struct {
+	mu     sync.RWMutex
+	tasks  map[string]*TaskRecord
+	events map[string][]EventRecord
+	audits []*AuditRecord
+}
+
+// NewMemoryStore creates a new initialized in-memory store.
+func NewMemoryStore() *MemoryStore {
+	return &MemoryStore{
+		tasks:  make(map[string]*TaskRecord),
+		events: make(map[string][]EventRecord),
+		audits: make([]*AuditRecord, 0),
+	}
+}
+
+// SaveTask persists or updates a TaskRecord in memory.
+func (s *MemoryStore) SaveTask(ctx context.Context, task *TaskRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// Clone to avoid external mutation races
+	tCopy := *task
+	if tCopy.CreatedAt.IsZero() {
+		tCopy.CreatedAt = time.Now().UTC()
+	}
+	tCopy.UpdatedAt = time.Now().UTC()
+
+	s.tasks[task.ID] = &tCopy
+	return nil
+}
+
+// GetTask retrieves a TaskRecord by taskID. Returns ErrNotFound if missing.
+func (s *MemoryStore) GetTask(ctx context.Context, taskID string) (*TaskRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	task, exists := s.tasks[taskID]
+	if !exists {
+		return nil, ErrNotFound
+	}
+
+	tCopy := *task
+	return &tCopy, nil
+}
+
+// UpdateTaskStatus transitions a task's state and updates its status message.
+func (s *MemoryStore) UpdateTaskStatus(ctx context.Context, taskID string, state string, msg *a2a.Message) (*TaskRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	task, exists := s.tasks[taskID]
+	if !exists {
+		return nil, ErrNotFound
+	}
+
+	task.State = state
+	if msg != nil {
+		task.StatusMessage = msg
+	}
+	task.UpdatedAt = time.Now().UTC()
+
+	tCopy := *task
+	return &tCopy, nil
+}
+
+// CancelTask cancels an active task. Returns ErrTaskNotCancelable if already terminal.
+func (s *MemoryStore) CancelTask(ctx context.Context, taskID string) (*TaskRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	task, exists := s.tasks[taskID]
+	if !exists {
+		return nil, ErrNotFound
+	}
+
+	if a2a.IsTerminal(task.State) {
+		return nil, fmt.Errorf("%w: current state is %s", ErrTaskNotCancelable, task.State)
+	}
+
+	task.State = a2a.TaskStateCanceled
+	task.StatusMessage = a2a.MakeMessage("ROLE_AGENT", "Task was canceled by request.", task.ID, task.ContextID)
+	task.UpdatedAt = time.Now().UTC()
+
+	tCopy := *task
+	return &tCopy, nil
+}
+
+// GetActiveTaskForContext finds the active (non-terminal) task for a context.
+func (s *MemoryStore) GetActiveTaskForContext(ctx context.Context, contextID string) (*TaskRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, task := range s.tasks {
+		if task.ContextID == contextID && !a2a.IsTerminal(task.State) {
+			tCopy := *task
+			return &tCopy, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+// GetTasksForContext retrieves all tasks associated with the given contextID.
+func (s *MemoryStore) GetTasksForContext(ctx context.Context, contextID string) ([]*TaskRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var results []*TaskRecord
+	for _, task := range s.tasks {
+		if task.ContextID == contextID {
+			tCopy := *task
+			results = append(results, &tCopy)
+		}
+	}
+	return results, nil
+}
+
+// AppendEvent appends an SSE event to the task's chronological replay log.
+// Returns the allocated 1-based sequence number.
+func (s *MemoryStore) AppendEvent(ctx context.Context, taskID string, payload a2a.StreamResponse) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	history := s.events[taskID]
+	seq := len(history) + 1
+	record := EventRecord{
+		ID:        int64(seq),
+		TaskID:    taskID,
+		Sequence:  seq,
+		Payload:   payload,
+		CreatedAt: time.Now().UTC(),
+	}
+
+	s.events[taskID] = append(s.events[taskID], record)
+	return seq, nil
+}
+
+// GetEvents retrieves all historical SSE payloads emitted for taskID in sequence.
+func (s *MemoryStore) GetEvents(ctx context.Context, taskID string) ([]a2a.StreamResponse, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	history := s.events[taskID]
+	res := make([]a2a.StreamResponse, len(history))
+	for i, r := range history {
+		res[i] = r.Payload
+	}
+	return res, nil
+}
+
+// AppendAudit appends an immutable entry to the audit log.
+func (s *MemoryStore) AppendAudit(ctx context.Context, audit *AuditRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	aCopy := *audit
+	if aCopy.CreatedAt.IsZero() {
+		aCopy.CreatedAt = time.Now().UTC()
+	}
+
+	s.audits = append(s.audits, &aCopy)
+	return nil
+}
+
+// GetAuditLog retrieves all audit records associated with taskID in chronological order.
+func (s *MemoryStore) GetAuditLog(ctx context.Context, taskID string) ([]*AuditRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var results []*AuditRecord
+	for _, entry := range s.audits {
+		if entry.TaskID == taskID {
+			aCopy := *entry
+			results = append(results, &aCopy)
+		}
+	}
+	return results, nil
+}
+
+// Close is a no-op for in-memory storage.
+func (s *MemoryStore) Close() error {
+	return nil
+}

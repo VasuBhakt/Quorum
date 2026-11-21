@@ -1,0 +1,38 @@
+// Package store defines the persistence abstractions, domain records, and durable storage
+// engines (SQLite and In-Memory) for the Quorum incident response agent.
+package store
+
+import (
+	"context"
+
+	"quorum/agent/internal/a2a"
+)
+
+// Store provides the unified persistence interface for Quorum.
+// It covers task lifecycle snapshots, SSE event stream replay logs, and immutable audit trails.
+//
+// Invariants enforced by implementations:
+//  1. At most one active (non-terminal) task per context.
+//  2. Tasks in terminal states (COMPLETED, FAILED, CANCELED, REJECTED) cannot be modified or canceled.
+//  3. Event replay maintains strict monotonic sequence order per task.
+//  4. Audit logs are strictly append-only; entries can never be modified or deleted.
+type Store interface {
+	// Task operations
+	SaveTask(ctx context.Context, task *TaskRecord) error
+	GetTask(ctx context.Context, taskID string) (*TaskRecord, error)
+	UpdateTaskStatus(ctx context.Context, taskID string, state string, msg *a2a.Message) (*TaskRecord, error)
+	CancelTask(ctx context.Context, taskID string) (*TaskRecord, error)
+	GetActiveTaskForContext(ctx context.Context, contextID string) (*TaskRecord, error)
+	GetTasksForContext(ctx context.Context, contextID string) ([]*TaskRecord, error)
+
+	// SSE event stream operations
+	AppendEvent(ctx context.Context, taskID string, payload a2a.StreamResponse) (int, error)
+	GetEvents(ctx context.Context, taskID string) ([]a2a.StreamResponse, error)
+
+	// Append-only audit trail
+	AppendAudit(ctx context.Context, audit *AuditRecord) error
+	GetAuditLog(ctx context.Context, taskID string) ([]*AuditRecord, error)
+
+	// Lifecycle
+	Close() error
+}
