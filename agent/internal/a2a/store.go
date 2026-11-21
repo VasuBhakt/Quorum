@@ -9,29 +9,55 @@ import (
 )
 
 var (
-	ErrTaskNotFound      = errors.New("task not found")
+	// ErrTaskNotFound is returned when querying or mutating a task ID that does not exist.
+	ErrTaskNotFound = errors.New("task not found")
+
+	// ErrTaskNotCancelable is returned when attempting to cancel an already-terminal task.
 	ErrTaskNotCancelable = errors.New("task is in terminal state and cannot be canceled")
+
+	// ErrTerminalSubscribe is returned when attempting to subscribe to an already-terminal task.
 	ErrTerminalSubscribe = errors.New("cannot subscribe to task in terminal state")
 )
 
 // TaskStore provides thread-safe persistence and retrieval of A2A tasks and their event streams.
+// In Phase 1, MemoryTaskStore implements this interface for protocol testing and transient operation.
+// In P1-03, SQLite persistence is introduced behind this same interface contract.
 type TaskStore interface {
+	// SaveTask persists or updates a task record in the store.
 	SaveTask(task *Task)
+
+	// GetTask retrieves a task by its unique task ID. Returns (nil, false) if not found.
 	GetTask(taskID string) (*Task, bool)
+
+	// UpdateStatus atomically updates the task's state and optional explanatory message.
 	UpdateStatus(taskID string, state string, msg *Message) (*Task, error)
+
+	// CancelTask transitions an active task to TASK_STATE_CANCELED.
+	// Returns ErrTaskNotFound if missing, or ErrTaskNotCancelable if already terminal.
 	CancelTask(taskID string) (*Task, error)
+
+	// AppendEvent appends an SSE event to the task's historical replay log.
 	AppendEvent(taskID string, event StreamResponse)
+
+	// GetEvents retrieves all historical SSE events recorded for taskID in chronological order.
 	GetEvents(taskID string) []StreamResponse
+
+	// GetActiveTaskForContext finds the currently active (non-terminal) task associated with contextID.
+	// Returns (nil, false) if no active task exists for this context.
+	GetActiveTaskForContext(contextID string) (*Task, bool)
+
+	// GetTasksForContext retrieves all tasks (historical and active) associated with contextID.
+	GetTasksForContext(contextID string) []*Task
 }
 
-// MemoryTaskStore is an in-memory implementation of TaskStore.
+// MemoryTaskStore is an in-memory, thread-safe implementation of TaskStore.
 type MemoryTaskStore struct {
 	mu     sync.RWMutex
 	tasks  map[string]*Task
 	events map[string][]StreamResponse
 }
 
-// NewMemoryTaskStore creates a new empty in-memory store.
+// NewMemoryTaskStore creates a new empty in-memory task store.
 func NewMemoryTaskStore() *MemoryTaskStore {
 	return &MemoryTaskStore{
 		tasks:  make(map[string]*Task),
@@ -39,17 +65,17 @@ func NewMemoryTaskStore() *MemoryTaskStore {
 	}
 }
 
-// SaveTask persists or overwrites a task object.
+// SaveTask persists or overwrites a task object in memory.
+// Clones the task struct to ensure thread safety against caller mutations.
 func (s *MemoryTaskStore) SaveTask(task *Task) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Clone to avoid concurrent mutation
 	tCopy := *task
 	s.tasks[task.ID] = &tCopy
 }
 
-// GetTask retrieves a task by ID.
+// GetTask retrieves a task by ID. Returns a cloned copy to prevent data races.
 func (s *MemoryTaskStore) GetTask(taskID string) (*Task, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -62,7 +88,7 @@ func (s *MemoryTaskStore) GetTask(taskID string) (*Task, bool) {
 	return &tCopy, true
 }
 
-// UpdateStatus transitions task state and appends to event history.
+// UpdateStatus transitions task state and records the explanatory message.
 func (s *MemoryTaskStore) UpdateStatus(taskID string, state string, msg *Message) (*Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -102,7 +128,7 @@ func (s *MemoryTaskStore) CancelTask(taskID string) (*Task, error) {
 	return &tCopy, nil
 }
 
-// AppendEvent stores an SSE event emitted during task execution for replay on reconnect.
+// AppendEvent stores an SSE event emitted during task execution for replay on client reconnection.
 func (s *MemoryTaskStore) AppendEvent(taskID string, event StreamResponse) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -110,7 +136,7 @@ func (s *MemoryTaskStore) AppendEvent(taskID string, event StreamResponse) {
 	s.events[taskID] = append(s.events[taskID], event)
 }
 
-// GetEvents retrieves all historical SSE events recorded for taskID.
+// GetEvents retrieves a shallow copy of all historical SSE events recorded for taskID.
 func (s *MemoryTaskStore) GetEvents(taskID string) []StreamResponse {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -119,4 +145,34 @@ func (s *MemoryTaskStore) GetEvents(taskID string) []StreamResponse {
 	res := make([]StreamResponse, len(events))
 	copy(res, events)
 	return res
+}
+
+// GetActiveTaskForContext searches for an active (non-terminal) task belonging to the specified contextID.
+// In accordance with A2A protocol rules, at most one active task can exist per context.
+func (s *MemoryTaskStore) GetActiveTaskForContext(contextID string) (*Task, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, task := range s.tasks {
+		if task.ContextID == contextID && !IsTerminal(task.Status.State) {
+			tCopy := *task
+			return &tCopy, true
+		}
+	}
+	return nil, false
+}
+
+// GetTasksForContext returns all tasks associated with the given contextID in any lifecycle state.
+func (s *MemoryTaskStore) GetTasksForContext(contextID string) []*Task {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var matched []*Task
+	for _, task := range s.tasks {
+		if task.ContextID == contextID {
+			tCopy := *task
+			matched = append(matched, &tCopy)
+		}
+	}
+	return matched
 }

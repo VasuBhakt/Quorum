@@ -5,10 +5,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -75,26 +73,8 @@ func main() {
 			}
 		}
 
-		// Read and parse JSON-RPC payload
-		bodyBytes, err := io.ReadAll(r.Body)
-		if err != nil {
-			log.Printf("[ERROR] Reading request body: %v", err)
-			a2a.WriteJSONRPCError(w, nil, a2a.ErrCodeParseError, "Could not read request body")
-			return
-		}
-		defer r.Body.Close()
-
-		var req a2a.JSONRPCRequest
-		if err := json.Unmarshal(bodyBytes, &req); err != nil {
-			log.Printf("[ERROR] JSON-RPC parse error: %v", err)
-			a2a.WriteJSONRPCError(w, nil, a2a.ErrCodeParseError, "Invalid JSON-RPC payload")
-			return
-		}
-
-		log.Printf("[JSON-RPC] Method: %s | ID: %v", req.Method, req.ID)
-
-		// Dispatch request to A2A handler
-		a2aHandler.Dispatch(w, r, &req)
+		// Delegate to A2A protocol handler (handles parse errors, envelope validation, and dispatch)
+		a2aHandler.ServeHTTP(w, r)
 	})
 
 	server := &http.Server{

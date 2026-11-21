@@ -54,7 +54,7 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
 - [x] **P1-01 Repo skeleton merged to main**
   Do: create the layout from `docs/01` section 13, Makefile (`make test`, `make lint`, `make run`), `go vet`, `.env.example`.
   Done when: `make test` runs green on an empty suite.
-- [ ] **P1-02 A2A methods and JSON-RPC handler** (`agent/internal/a2a`)
+- [x] **P1-02 A2A methods and JSON-RPC handler** (`agent/internal/a2a`)
   Do: implement exactly SendMessage, SendStreamingMessage, GetTask, SubscribeToTask, CancelTask with shapes copied from the remote-agents docs; TASK_STATE_* values; structured error details (TaskNotFound -32001, TaskNotCancelable -32002, UnsupportedOperation -32004); enforce one active task per context and new-context-on-no-contextId.
   Done when: protocol tests pass for valid requests, malformed JSON, unknown method, invalid params, terminal-state subscribe, and context rules.
 - [ ] **P1-03 Store interface plus SQLite and memory implementations**
