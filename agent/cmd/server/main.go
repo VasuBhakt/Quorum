@@ -53,7 +53,10 @@ func main() {
 	}
 
 	taskStore := store.NewA2AAdapter(underlyingStore, "", "", "")
-	a2aHandler := a2a.NewHandler(taskStore)
+	a2aHandler := a2a.NewHandlerWithConfig(taskStore, a2a.StreamConfig{
+		KeepaliveInterval:    cfg.SSEKeepaliveInterval,
+		SubscriberBufferSize: cfg.SSESubscriberBufferSize,
+	})
 
 	// 6. Setup HTTP Router
 	mux := http.NewServeMux()

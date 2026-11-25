@@ -2,11 +2,15 @@ package a2a_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"quorum/agent/internal/a2a"
 )
@@ -479,10 +483,13 @@ func TestHandler_SubscribeToTask(t *testing.T) {
 	}
 
 	t.Run("subscribe to active task streams current snapshot and events", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(`{
 			"jsonrpc": "2.0", "id": "sub-active", "method": "SubscribeToTask", "params": {"id": "active-sub"}
-		}`))
+		}`)).WithContext(ctx)
 		handler.ServeHTTP(w, r)
 
 		if w.Header().Get("Content-Type") != "text/event-stream" {
@@ -640,4 +647,360 @@ func TestHandler_ContextRules(t *testing.T) {
 			t.Errorf("expected 2 tasks in store for ctx-retry, got %d", len(tasks))
 		}
 	})
+}
+
+// ----------------------------------------------------------------------------
+// 8. P1-05: SSE Streamer, Keepalive, Disconnect, and SubscribeToTask Resume
+// ----------------------------------------------------------------------------
+
+// syncSSEWriter is a thread-safe http.ResponseWriter + http.Flusher for concurrent SSE tests.
+type syncSSEWriter struct {
+	mu      sync.Mutex
+	headers http.Header
+	code    int
+	buf     bytes.Buffer
+	flushes int
+	onFlush func(current string)
+}
+
+func newSyncSSEWriter(onFlush func(string)) *syncSSEWriter {
+	return &syncSSEWriter{
+		headers: make(http.Header),
+		onFlush: onFlush,
+	}
+}
+
+func (s *syncSSEWriter) Header() http.Header { return s.headers }
+func (s *syncSSEWriter) WriteHeader(code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.code = code
+}
+func (s *syncSSEWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.Write(p)
+}
+func (s *syncSSEWriter) Flush() {
+	s.mu.Lock()
+	s.flushes++
+	snapshot := s.buf.String()
+	cb := s.onFlush
+	s.mu.Unlock()
+	if cb != nil {
+		cb(snapshot)
+	}
+}
+func (s *syncSSEWriter) BodyString() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.String()
+}
+
+func parseSSEEvents(t *testing.T, raw string) []a2a.StreamResponse {
+	t.Helper()
+	var events []a2a.StreamResponse
+	for _, line := range strings.Split(raw, "\n") {
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		jsonPart := strings.TrimPrefix(line, "data: ")
+		var resp a2a.JSONRPCResponse
+		if err := json.Unmarshal([]byte(jsonPart), &resp); err != nil {
+			t.Fatalf("invalid SSE JSON-RPC chunk %q: %v", jsonPart, err)
+		}
+		resBytes, _ := json.Marshal(resp.Result)
+		var sr a2a.StreamResponse
+		if err := json.Unmarshal(resBytes, &sr); err != nil {
+			t.Fatalf("invalid StreamResponse %q: %v", string(resBytes), err)
+		}
+		events = append(events, sr)
+	}
+	return events
+}
+
+func TestSSE_NormalStreamOrderAndClose(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	payload := `{
+		"jsonrpc": "2.0",
+		"id": "sse-normal-1",
+		"method": "SendStreamingMessage",
+		"params": {
+			"message": {
+				"messageId": "msg-sse-1",
+				"contextId": "ctx-sse-1",
+				"taskId": "task-sse-1",
+				"parts": [{"text": "@Quorum investigate CX-13"}]
+			}
+		}
+	}`
+
+	w := newSyncSSEWriter(nil)
+	r := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(payload))
+	handler.ServeHTTP(w, r)
+
+	events := parseSSEEvents(t, w.BodyString())
+	if len(events) != 4 {
+		t.Fatalf("expected 4 SSE events (Task, Working, Artifact, Completed), got %d", len(events))
+	}
+	if events[0].Task == nil || events[0].Task.Status.State != a2a.TaskStateSubmitted {
+		t.Errorf("first event must be Task in TASK_STATE_SUBMITTED, got %+v", events[0])
+	}
+	if events[1].StatusUpdate == nil || events[1].StatusUpdate.Status.State != a2a.TaskStateWorking {
+		t.Errorf("second event must be WORKING statusUpdate, got %+v", events[1])
+	}
+	if events[2].ArtifactUpdate == nil || events[2].ArtifactUpdate.Artifact == nil {
+		t.Errorf("third event must be artifactUpdate, got %+v", events[2])
+	}
+	if events[3].StatusUpdate == nil || events[3].StatusUpdate.Status.State != a2a.TaskStateCompleted {
+		t.Errorf("fourth event must be COMPLETED statusUpdate, got %+v", events[3])
+	}
+}
+
+func TestSSE_KeepaliveHeartbeat(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandlerWithConfig(store, a2a.StreamConfig{
+		KeepaliveInterval:    15 * time.Millisecond,
+		SubscriberBufferSize: 16,
+	})
+
+	gate := make(chan struct{})
+	handler.SetStreamRunner(func(_ context.Context, taskID, contextID string, _ a2a.InboundMessageParams, publish func(a2a.StreamResponse)) {
+		<-gate
+		msg := a2a.MakeMessage("ROLE_AGENT", "Done after keepalive", taskID, contextID)
+		_, _ = store.UpdateStatus(taskID, a2a.TaskStateCompleted, msg)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    taskID,
+				ContextID: contextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateCompleted, Message: msg},
+			},
+		})
+	})
+
+	keepaliveSeen := make(chan struct{})
+	var once sync.Once
+	w := newSyncSSEWriter(func(snapshot string) {
+		if strings.Contains(snapshot, ": keepalive\n\n") {
+			once.Do(func() { close(keepaliveSeen) })
+		}
+	})
+
+	payload := `{
+		"jsonrpc": "2.0",
+		"id": "sse-ka-1",
+		"method": "SendStreamingMessage",
+		"params": {"message": {"messageId": "m-ka", "parts": [{"text": "check"}]}}
+	}`
+	r := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(payload))
+
+	done := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(w, r)
+		close(done)
+	}()
+
+	select {
+	case <-keepaliveSeen:
+		close(gate)
+	case <-time.After(2 * time.Second):
+		close(gate)
+		t.Fatal("timed out waiting for SSE keepalive heartbeat")
+	}
+
+	<-done
+	if !strings.Contains(w.BodyString(), "TASK_STATE_COMPLETED") {
+		t.Errorf("expected stream to finish with TASK_STATE_COMPLETED after keepalive")
+	}
+}
+
+func TestSSE_ClientDisconnectCompletesBackgroundWork(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	workingSent := make(chan struct{})
+	releaseCompletion := make(chan struct{})
+	taskFinished := make(chan struct{})
+
+	handler.SetStreamRunner(func(_ context.Context, taskID, contextID string, _ a2a.InboundMessageParams, publish func(a2a.StreamResponse)) {
+		defer close(taskFinished)
+		wMsg := a2a.MakeMessage("ROLE_AGENT", "Working", taskID, contextID)
+		_, _ = store.UpdateStatus(taskID, a2a.TaskStateWorking, wMsg)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    taskID,
+				ContextID: contextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateWorking, Message: wMsg},
+			},
+		})
+		close(workingSent)
+
+		<-releaseCompletion
+		cMsg := a2a.MakeMessage("ROLE_AGENT", "Finished after disconnect", taskID, contextID)
+		_, _ = store.UpdateStatus(taskID, a2a.TaskStateCompleted, cMsg)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    taskID,
+				ContextID: contextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateCompleted, Message: cMsg},
+			},
+		})
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	w := newSyncSSEWriter(nil)
+	r := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(`{
+		"jsonrpc": "2.0",
+		"id": "sse-disc-1",
+		"method": "SendStreamingMessage",
+		"params": {"message": {"messageId": "m-disc", "taskId": "task-disc-1", "contextId": "ctx-disc-1", "parts": [{"text": "run"}]}}
+	}`)).WithContext(ctx)
+
+	streamClosed := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(w, r)
+		close(streamClosed)
+	}()
+
+	<-workingSent
+	// Simulate client dropping connection mid-stream
+	cancel()
+
+	select {
+	case <-streamClosed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream did not close promptly after client disconnect")
+	}
+
+	// Let background runner finish; verify store reaches COMPLETED despite disconnect
+	close(releaseCompletion)
+	<-taskFinished
+
+	task, found := store.GetTask("task-disc-1")
+	if !found || task.Status.State != a2a.TaskStateCompleted {
+		t.Fatalf("expected background task to finish in COMPLETED state, got %+v (found=%v)", task, found)
+	}
+	if len(store.GetEvents("task-disc-1")) != 3 {
+		t.Errorf("expected all 3 events persisted in store, got %d", len(store.GetEvents("task-disc-1")))
+	}
+}
+
+func TestSSE_SubscribeToTaskResumeNoDuplicateWork(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	var execCount int32
+	workingPublished := make(chan struct{})
+	resumeGate := make(chan struct{})
+
+	handler.SetStreamRunner(func(_ context.Context, taskID, contextID string, _ a2a.InboundMessageParams, publish func(a2a.StreamResponse)) {
+		atomic.AddInt32(&execCount, 1)
+
+		wMsg := a2a.MakeMessage("ROLE_AGENT", "Working step", taskID, contextID)
+		_, _ = store.UpdateStatus(taskID, a2a.TaskStateWorking, wMsg)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    taskID,
+				ContextID: contextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateWorking, Message: wMsg},
+			},
+		})
+		close(workingPublished)
+
+		<-resumeGate
+
+		publish(a2a.StreamResponse{
+			ArtifactUpdate: &a2a.ArtifactUpdateEvent{
+				TaskID:    taskID,
+				ContextID: contextID,
+				Artifact:  &a2a.Artifact{ArtifactID: "art-resume", Name: "Findings", Parts: []a2a.Part{{Text: "ok"}}},
+			},
+		})
+		cMsg := a2a.MakeMessage("ROLE_AGENT", "All done", taskID, contextID)
+		_, _ = store.UpdateStatus(taskID, a2a.TaskStateCompleted, cMsg)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    taskID,
+				ContextID: contextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateCompleted, Message: cMsg},
+			},
+		})
+	})
+
+	// 1. Start initial SendStreamingMessage and disconnect after WORKING
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	w1 := newSyncSSEWriter(nil)
+	r1 := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(`{
+		"jsonrpc": "2.0",
+		"id": "init-1",
+		"method": "SendStreamingMessage",
+		"params": {"message": {"messageId": "m-res", "taskId": "task-res-1", "contextId": "ctx-res-1", "parts": [{"text": "go"}]}}
+	}`)).WithContext(ctx1)
+
+	done1 := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(w1, r1)
+		close(done1)
+	}()
+
+	<-workingPublished
+	cancel1()
+	<-done1
+
+	// 2. Client reconnects with SubscribeToTask while task is still WORKING
+	subReady := make(chan struct{})
+	var subOnce sync.Once
+	w2 := newSyncSSEWriter(func(snapshot string) {
+		if strings.Contains(snapshot, "task-res-1") {
+			subOnce.Do(func() { close(subReady) })
+		}
+	})
+	r2 := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(`{
+		"jsonrpc": "2.0",
+		"id": "sub-res-1",
+		"method": "SubscribeToTask",
+		"params": {"id": "task-res-1"}
+	}`))
+
+	done2 := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(w2, r2)
+		close(done2)
+	}()
+
+	// Wait until SubscribeToTask has flushed initial Task + WORKING history, then unblock completion
+	<-subReady
+	close(resumeGate)
+
+	select {
+	case <-done2:
+	case <-time.After(2 * time.Second):
+		t.Fatal("SubscribeToTask stream did not close on terminal completion")
+	}
+
+	// Verify runner executed exactly once (zero duplicate work)
+	if got := atomic.LoadInt32(&execCount); got != 1 {
+		t.Fatalf("expected runner to execute once, got %d", got)
+	}
+
+	// Verify SubscribeToTask stream starts with Task snapshot (WORKING), replays history once,
+	// then delivers live ArtifactUpdate and COMPLETED with zero duplicates.
+	events := parseSSEEvents(t, w2.BodyString())
+	if len(events) != 4 {
+		t.Fatalf("expected 4 events on resumed stream (Task snapshot, Working history, Live Artifact, Live Completed), got %d: %+v", len(events), events)
+	}
+	if events[0].Task == nil || events[0].Task.ID != "task-res-1" {
+		t.Errorf("first event of SubscribeToTask must be current Task snapshot, got %+v", events[0])
+	}
+	if events[1].StatusUpdate == nil || events[1].StatusUpdate.Status.State != a2a.TaskStateWorking {
+		t.Errorf("second event should be WORKING statusUpdate, got %+v", events[1])
+	}
+	if events[2].ArtifactUpdate == nil || events[2].ArtifactUpdate.Artifact.ArtifactID != "art-resume" {
+		t.Errorf("third event should be live artifactUpdate, got %+v", events[2])
+	}
+	if events[3].StatusUpdate == nil || events[3].StatusUpdate.Status.State != a2a.TaskStateCompleted {
+		t.Errorf("fourth event should be live COMPLETED statusUpdate, got %+v", events[3])
+	}
 }

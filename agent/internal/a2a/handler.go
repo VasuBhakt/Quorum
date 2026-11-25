@@ -18,7 +18,9 @@
 package a2a
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -26,20 +28,47 @@ import (
 	"strings"
 )
 
+// StreamRunner executes a streaming task asynchronously, emitting updates via publish.
+// Defaulting to the Phase 1 investigation flow, it can be overridden in tests or wired
+// to the Phase 3 orchestrator without changing the A2A transport layer.
+type StreamRunner func(ctx context.Context, taskID, contextID string, params InboundMessageParams, publish func(StreamResponse))
+
 // Handler processes incoming A2A JSON-RPC 2.0 requests conforming to the A2A 1.0 specification.
 type Handler struct {
-	store TaskStore
+	store  TaskStore
+	broker *SSEBroker
+	runner StreamRunner
 }
 
-// NewHandler creates a new A2A protocol handler backed by the supplied TaskStore.
-// If store is nil, an in-memory task store is instantiated by default.
+// NewHandler creates a new A2A protocol handler backed by the supplied TaskStore
+// and default SSE streaming configuration.
 func NewHandler(store TaskStore) *Handler {
+	return NewHandlerWithConfig(store, DefaultStreamConfig())
+}
+
+// NewHandlerWithConfig creates a new A2A protocol handler with explicit SSE configuration.
+func NewHandlerWithConfig(store TaskStore, streamCfg StreamConfig) *Handler {
 	if store == nil {
 		store = NewMemoryTaskStore()
 	}
-	return &Handler{
-		store: store,
+	h := &Handler{
+		store:  store,
+		broker: NewSSEBroker(store, streamCfg),
 	}
+	h.runner = h.defaultStreamRunner
+	return h
+}
+
+// SetStreamRunner overrides the asynchronous task execution callback (used for orchestration and tests).
+func (h *Handler) SetStreamRunner(runner StreamRunner) {
+	if runner != nil {
+		h.runner = runner
+	}
+}
+
+// Broker returns the underlying SSEBroker for event inspection or external publishing.
+func (h *Handler) Broker() *SSEBroker {
+	return h.broker
 }
 
 // WriteJSONRPCResponse writes a standard JSON-RPC 2.0 success response envelope.
@@ -134,8 +163,7 @@ func (h *Handler) Dispatch(w http.ResponseWriter, r *http.Request, req *JSONRPCR
 //  3. Artifact update with specialist consensus brief.
 //  4. State transition to TASK_STATE_INPUT_REQUIRED (if gated) or TASK_STATE_COMPLETED.
 func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Request, req *JSONRPCRequest) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		WriteJSONRPCError(w, req.ID, ErrCodeInternalError, "Streaming unsupported by underlying transport")
 		return
 	}
@@ -192,26 +220,8 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	// 4. Configure SSE Transport Headers
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-
-	sendEvent := func(res StreamResponse) {
-		h.store.AppendEvent(taskID, res)
-		payload := JSONRPCResponse{
-			JSONRPC: "2.0",
-			ID:      req.ID,
-			Result:  res,
-		}
-		data, _ := json.Marshal(payload)
-		fmt.Fprintf(w, "data: %s\n\n", data)
-		flusher.Flush()
-	}
-
-	// Step 1: Initial TASK_STATE_SUBMITTED snapshot (AGENTS.md Rule 4)
+	// 4. Create initial TASK_STATE_SUBMITTED snapshot (AGENTS.md Rule 4) and register subscriber
+	// BEFORE launching background execution so no events are missed and event #1 is always Task.
 	initialTask := &Task{
 		ID:        taskID,
 		ContextID: contextID,
@@ -221,12 +231,41 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 		},
 	}
 	h.store.SaveTask(initialTask)
-	sendEvent(StreamResponse{Task: initialTask})
+	sub := h.broker.SubscribeNew(taskID)
+	h.broker.Publish(taskID, StreamResponse{Task: initialTask})
 
-	// Step 2: Transition to TASK_STATE_WORKING
+	// 5. Run investigation asynchronously so client disconnects do not abort task work
+	// and SubscribeToTask can reconnect seamlessly without duplicating work.
+	go func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("[A2A PANIC] Task %s panicked: %v", taskID, rec)
+				failMsg := MakeMessage("ROLE_AGENT", "Internal specialist error.", taskID, contextID)
+				_, _ = h.store.UpdateStatus(taskID, TaskStateFailed, failMsg)
+				h.broker.Publish(taskID, StreamResponse{
+					StatusUpdate: &StatusUpdateEvent{
+						TaskID:    taskID,
+						ContextID: contextID,
+						Status:    TaskStatus{State: TaskStateFailed, Message: failMsg},
+					},
+				})
+			}
+		}()
+
+		h.runner(context.Background(), taskID, contextID, params, func(res StreamResponse) {
+			h.broker.Publish(taskID, res)
+		})
+	}()
+
+	// 6. Stream live events + keepalives until terminal state / INPUT_REQUIRED / client disconnect
+	_ = h.broker.StreamToHTTP(w, r, req.ID, taskID, nil, nil, sub)
+}
+
+func (h *Handler) defaultStreamRunner(_ context.Context, taskID, contextID string, params InboundMessageParams, publish func(StreamResponse)) {
+	// Transition to TASK_STATE_WORKING
 	workingMsg := MakeMessage("ROLE_AGENT", "### 🔍 Quorum Specialists Active\nInvestigating metrics step-change, error log signatures, and rollback runbooks in parallel...", taskID, contextID)
 	_, _ = h.store.UpdateStatus(taskID, TaskStateWorking, workingMsg)
-	sendEvent(StreamResponse{
+	publish(StreamResponse{
 		StatusUpdate: &StatusUpdateEvent{
 			TaskID:    taskID,
 			ContextID: contextID,
@@ -237,8 +276,8 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 		},
 	})
 
-	// Step 3: Emit Diagnostic Consensus Brief Artifact
-	sendEvent(StreamResponse{
+	// Emit Diagnostic Consensus Brief Artifact
+	publish(StreamResponse{
 		ArtifactUpdate: &ArtifactUpdateEvent{
 			TaskID:    taskID,
 			ContextID: contextID,
@@ -262,7 +301,7 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 		},
 	})
 
-	// Step 4: Check if request gates on human approval (INPUT_REQUIRED)
+	// Check if request gates on human approval (INPUT_REQUIRED)
 	isInputRequired := false
 	for _, p := range params.Message.Parts {
 		if requiresGateApproval(p.Text) {
@@ -281,7 +320,7 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 			"`CONFIRM-RECOVERY-8f4b`", taskID, contextID)
 
 		_, _ = h.store.UpdateStatus(taskID, TaskStateInputRequired, inputReqMsg)
-		sendEvent(StreamResponse{
+		publish(StreamResponse{
 			StatusUpdate: &StatusUpdateEvent{
 				TaskID:    taskID,
 				ContextID: contextID,
@@ -295,10 +334,10 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Step 5: Terminal state TASK_STATE_COMPLETED
+	// Terminal state TASK_STATE_COMPLETED
 	completedMsg := MakeMessage("ROLE_AGENT", "Quorum investigation complete. Ready for next action.", taskID, contextID)
 	_, _ = h.store.UpdateStatus(taskID, TaskStateCompleted, completedMsg)
-	sendEvent(StreamResponse{
+	publish(StreamResponse{
 		StatusUpdate: &StatusUpdateEvent{
 			TaskID:    taskID,
 			ContextID: contextID,
@@ -434,12 +473,21 @@ func (h *Handler) handleCancelTask(w http.ResponseWriter, req *JSONRPCRequest) {
 		return
 	}
 
+	// Notify any active SSE subscribers that the task reached terminal CANCELED state
+	h.broker.Publish(taskID, StreamResponse{
+		StatusUpdate: &StatusUpdateEvent{
+			TaskID:    task.ID,
+			ContextID: task.ContextID,
+			Status:    task.Status,
+		},
+	})
+
 	WriteJSONRPCResponse(w, req.ID, task)
 }
 
 // handleSubscribeToTask re-attaches to the event stream of an active task.
 // If the task is in a terminal state, returns UnsupportedOperation (-32004) per A2A 1.0 spec.
-// Otherwise, it streams the current task state snapshot, followed by recorded and pending events.
+// Otherwise, it streams the current task state snapshot, followed by recorded and live updates.
 func (h *Handler) handleSubscribeToTask(w http.ResponseWriter, r *http.Request, req *JSONRPCRequest) {
 	if len(req.Params) == 0 {
 		WriteJSONRPCError(w, req.ID, ErrCodeInvalidParams, "Invalid params: parameters required")
@@ -452,57 +500,27 @@ func (h *Handler) handleSubscribeToTask(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	taskID := strings.TrimSpace(params.GetID())
-	task, found := h.store.GetTask(taskID)
-	if !found {
-		WriteJSONRPCError(w, req.ID, ErrCodeTaskNotFound, fmt.Sprintf("Task not found: %s", taskID))
-		return
-	}
-
-	// A2A 1.0 Protocol Rule: subscribing to a task in a terminal state returns UnsupportedOperation (-32004)
-	if IsTerminal(task.Status.State) {
-		WriteJSONRPCError(w, req.ID, ErrCodeUnsupportedOperation,
-			fmt.Sprintf("Cannot subscribe to terminal task %s in state %s", taskID, task.Status.State))
-		return
-	}
-
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		WriteJSONRPCError(w, req.ID, ErrCodeInternalError, "Streaming unsupported by underlying transport")
 		return
 	}
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-
-	// Step 1: Emit current task snapshot as initial event per A2A 1.0 spec
-	initialPayload := JSONRPCResponse{
-		JSONRPC: "2.0",
-		ID:      req.ID,
-		Result:  StreamResponse{Task: task},
-	}
-	data, _ := json.Marshal(initialPayload)
-	fmt.Fprintf(w, "data: %s\n\n", data)
-	flusher.Flush()
-
-	// Step 2: Stream remaining historical events if any
-	events := h.store.GetEvents(taskID)
-	for _, ev := range events {
-		if ev.Task != nil {
-			continue // Initial task snapshot already emitted above
+	taskID := strings.TrimSpace(params.GetID())
+	task, history, sub, err := h.broker.SubscribeExisting(taskID)
+	if err != nil {
+		if errors.Is(err, ErrTaskNotFound) {
+			WriteJSONRPCError(w, req.ID, ErrCodeTaskNotFound, fmt.Sprintf("Task not found: %s", taskID))
+			return
 		}
-		p := JSONRPCResponse{
-			JSONRPC: "2.0",
-			ID:      req.ID,
-			Result:  ev,
+		if errors.Is(err, ErrTerminalSubscribe) {
+			WriteJSONRPCError(w, req.ID, ErrCodeUnsupportedOperation, err.Error())
+			return
 		}
-		d, _ := json.Marshal(p)
-		fmt.Fprintf(w, "data: %s\n\n", d)
-		flusher.Flush()
+		WriteJSONRPCError(w, req.ID, ErrCodeInternalError, err.Error())
+		return
 	}
+
+	_ = h.broker.StreamToHTTP(w, r, req.ID, taskID, task, history, sub)
 }
 
 // requiresGateApproval parses input text words to determine if the user explicitly requested
