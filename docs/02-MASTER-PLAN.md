@@ -62,7 +62,7 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
 - [x] **P1-04 State machine**
   Do: central transition validator per `docs/01` section 4; each transition appends an audit event.
   Done when: table-driven tests cover every allowed and every forbidden transition.
-- [ ] **P1-05 SSE streamer and SubscribeToTask**
+- [x] **P1-05 SSE streamer and SubscribeToTask**
   Do: per-task event log; first event is the task; statusUpdate and artifactUpdate events; keepalive; close on terminal state; SubscribeToTask returns the current task then later updates (UnsupportedOperation if terminal).
   Done when: tests cover normal stream, client disconnect, SubscribeToTask resume with no duplicate work.
 - [ ] **P1-06 FIT verification and request security**
