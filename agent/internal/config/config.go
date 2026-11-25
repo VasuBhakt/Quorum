@@ -35,19 +35,28 @@ type Config struct {
 	// DatabasePath is the path to the SQLite database file for durable persistence (e.g. "quorum.db" or ":memory:").
 	// If empty, an in-memory task store is used.
 	DatabasePath string
+
+	// SSEKeepaliveInterval is the interval between SSE keepalive comments (": keepalive\n\n")
+	// sent on active streams to prevent reverse proxies from closing idle connections.
+	SSEKeepaliveInterval time.Duration
+
+	// SSESubscriberBufferSize is the per-subscriber channel buffer capacity for live SSE events.
+	SSESubscriberBufferSize int
 }
 
 // Load reads configuration from environment variables, falling back to sensible defaults.
 // It returns an error if any required variable has an invalid format.
 func Load() (*Config, error) {
 	cfg := &Config{
-		Port:                getEnv("PORT", "3000"),
-		ForgeAppID:          getEnv("FORGE_APP_ID", "ari:cloud:ecosystem::app/021e1d66-e13e-4268-b459-94af2a451069"),
-		JWKSURL:             getEnv("FORGE_JWKS_URL", "https://forge.cdn.prod.atlassian-dev.net/.well-known/jwks.json"),
-		JWKSCacheTTL:        getDurationEnv("FORGE_JWKS_CACHE_TTL", 1*time.Hour),
-		HTTPClientTimeout:   getDurationEnv("HTTP_CLIENT_TIMEOUT", 10*time.Second),
-		SkipFITVerification: getBoolEnv("SKIP_FIT_VERIFICATION", false),
-		DatabasePath:        getEnv("DATABASE_PATH", ""),
+		Port:                    getEnv("PORT", "3000"),
+		ForgeAppID:              getEnv("FORGE_APP_ID", "ari:cloud:ecosystem::app/021e1d66-e13e-4268-b459-94af2a451069"),
+		JWKSURL:                 getEnv("FORGE_JWKS_URL", "https://forge.cdn.prod.atlassian-dev.net/.well-known/jwks.json"),
+		JWKSCacheTTL:            getDurationEnv("FORGE_JWKS_CACHE_TTL", 1*time.Hour),
+		HTTPClientTimeout:       getDurationEnv("HTTP_CLIENT_TIMEOUT", 10*time.Second),
+		SkipFITVerification:     getBoolEnv("SKIP_FIT_VERIFICATION", false),
+		DatabasePath:            getEnv("DATABASE_PATH", ""),
+		SSEKeepaliveInterval:    getDurationEnv("SSE_KEEPALIVE_INTERVAL", 15*time.Second),
+		SSESubscriberBufferSize: getIntEnv("SSE_SUBSCRIBER_BUFFER_SIZE", 64),
 	}
 
 	if cfg.Port == "" {
@@ -92,4 +101,17 @@ func getBoolEnv(key string, fallback bool) bool {
 		return fallback
 	}
 	return b
+}
+
+// getIntEnv parses an environment variable as an integer or returns fallback.
+func getIntEnv(key string, fallback int) int {
+	val := os.Getenv(key)
+	if val == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(val)
+	if err != nil || n <= 0 {
+		return fallback
+	}
+	return n
 }

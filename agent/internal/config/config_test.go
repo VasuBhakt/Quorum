@@ -40,6 +40,12 @@ func TestConfig_Defaults(t *testing.T) {
 	if cfg.SkipFITVerification != false {
 		t.Errorf("expected default SkipFITVerification to be false")
 	}
+	if cfg.SSEKeepaliveInterval != 15*time.Second {
+		t.Errorf("expected default SSEKeepaliveInterval 15s, got %v", cfg.SSEKeepaliveInterval)
+	}
+	if cfg.SSESubscriberBufferSize != 64 {
+		t.Errorf("expected default SSESubscriberBufferSize 64, got %d", cfg.SSESubscriberBufferSize)
+	}
 }
 
 func TestConfig_Overrides(t *testing.T) {
