@@ -59,7 +59,7 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
   Done when: protocol tests pass for valid requests, malformed JSON, unknown method, invalid params, terminal-state subscribe, and context rules.
 - [x] **P1-03 Store interface plus SQLite and memory implementations**
   Done when: tasks, events and audit entries persist and reload; tests cover restart recovery.
-- [ ] **P1-04 State machine**
+- [x] **P1-04 State machine**
   Do: central transition validator per `docs/01` section 4; each transition appends an audit event.
   Done when: table-driven tests cover every allowed and every forbidden transition.
 - [ ] **P1-05 SSE streamer and SubscribeToTask**
