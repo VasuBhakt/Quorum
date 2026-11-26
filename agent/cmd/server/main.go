@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -68,33 +67,18 @@ func main() {
 		_, _ = w.Write([]byte(`{"status":"ok","service":"quorum-agent","version":"1.0.0"}`))
 	})
 
-	// A2A 1.0 JSON-RPC 2.0 endpoint (guarded by FIT authentication)
-	mux.HandleFunc("POST /a2a/json-rpc", func(w http.ResponseWriter, r *http.Request) {
-		// Authenticate inbound request with Atlassian FIT
-		verifiedFIT, err := fitValidator.Validate(r.Context(), r.Header.Get("Authorization"))
-		if err != nil {
-			log.Printf("[AUTH ERROR] FIT validation failed: %v", err)
-			a2a.WriteJSONRPCError(w, nil, a2a.ErrCodeUnauthorized, fmt.Sprintf("Unauthorized: %v", err))
-			return
-		}
-
-		log.Printf("[AUTH SUCCESS] CloudID: %s | Install: %s | Principal: %s",
-			verifiedFIT.CloudID, verifiedFIT.InstallationID, verifiedFIT.Principal)
-
-		// Optional: Resolve user identity through Jira /myself when user token is present
-		userOAuthToken := r.Header.Get("x-forge-oauth-user")
-		if userOAuthToken != "" {
-			jiraUser, err := jiraUserResolver.ResolveUser(r.Context(), verifiedFIT.ApiBaseUrl, userOAuthToken)
-			if err != nil {
-				log.Printf("[AUTH WARN] Could not resolve Jira user via GET /myself: %v", err)
-			} else {
-				log.Printf("[USER RESOLVED] AccountID: %s | Name: %s", jiraUser.AccountID, jiraUser.DisplayName)
-			}
-		}
-
-		// Delegate to A2A protocol handler (handles parse errors, envelope validation, and dispatch)
-		a2aHandler.ServeHTTP(w, r)
-	})
+	// A2A 1.0 JSON-RPC 2.0 endpoint (guarded by fail-closed FIT + /myself + rate limit + body cap)
+	rateLimiter := auth.NewRateLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst)
+	secMiddleware := auth.NewSecurityMiddleware(
+		fitValidator,
+		jiraUserResolver,
+		rateLimiter,
+		auth.SecurityConfig{
+			MaxRequestBodyBytes: cfg.MaxRequestBodyBytes,
+			SkipFITVerification: cfg.SkipFITVerification,
+		},
+	)
+	mux.Handle("POST /a2a/json-rpc", secMiddleware.Wrap(a2aHandler))
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,

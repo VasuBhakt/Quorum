@@ -27,10 +27,35 @@ func NewA2AAdapter(store Store, installationID, cloudID, userAccountID string) *
 	}
 }
 
-// SaveTask persists the A2A Task into the underlying Store.
+// SaveTask persists the A2A Task into the underlying Store, preserving task-level ownership
+// metadata when present.
 func (a *A2AAdapter) SaveTask(task *a2a.Task) {
-	record := FromA2ATask(task, a.installationID, a.cloudID, a.userAccountID)
+	installID, cloudID, userID := a.installationID, a.cloudID, a.userAccountID
+	if task.Owner != nil {
+		if task.Owner.InstallationID != "" {
+			installID = task.Owner.InstallationID
+		}
+		if task.Owner.CloudID != "" {
+			cloudID = task.Owner.CloudID
+		}
+		if task.Owner.UserAccountID != "" {
+			userID = task.Owner.UserAccountID
+		}
+	}
+	record := FromA2ATask(task, installID, cloudID, userID)
 	_ = a.store.SaveTask(context.Background(), record)
+}
+
+func recordToA2AWithOwner(r *TaskRecord) *a2a.Task {
+	t := r.ToA2ATask()
+	if r.InstallationID != "" || r.CloudID != "" || r.UserAccountID != "" {
+		t.Owner = &a2a.TaskOwner{
+			InstallationID: r.InstallationID,
+			CloudID:        r.CloudID,
+			UserAccountID:  r.UserAccountID,
+		}
+	}
+	return t
 }
 
 // GetTask retrieves an A2A Task from the underlying Store.
@@ -39,7 +64,7 @@ func (a *A2AAdapter) GetTask(taskID string) (*a2a.Task, bool) {
 	if err != nil || record == nil {
 		return nil, false
 	}
-	return record.ToA2ATask(), true
+	return recordToA2AWithOwner(record), true
 }
 
 // UpdateStatus transitions task state in the underlying Store.
@@ -48,7 +73,7 @@ func (a *A2AAdapter) UpdateStatus(taskID string, state string, msg *a2a.Message)
 	if err != nil {
 		return nil, err
 	}
-	return record.ToA2ATask(), nil
+	return recordToA2AWithOwner(record), nil
 }
 
 // CancelTask cancels an active task in the underlying Store.
@@ -60,7 +85,7 @@ func (a *A2AAdapter) CancelTask(taskID string) (*a2a.Task, error) {
 		}
 		return nil, err
 	}
-	return record.ToA2ATask(), nil
+	return recordToA2AWithOwner(record), nil
 }
 
 // AppendEvent stores an SSE event in the task's replay log.
@@ -83,7 +108,7 @@ func (a *A2AAdapter) GetActiveTaskForContext(contextID string) (*a2a.Task, bool)
 	if err != nil || record == nil {
 		return nil, false
 	}
-	return record.ToA2ATask(), true
+	return recordToA2AWithOwner(record), true
 }
 
 // GetTasksForContext retrieves all tasks for contextID.
@@ -94,7 +119,7 @@ func (a *A2AAdapter) GetTasksForContext(contextID string) []*a2a.Task {
 	}
 	res := make([]*a2a.Task, len(records))
 	for i, r := range records {
-		res[i] = r.ToA2ATask()
+		res[i] = recordToA2AWithOwner(r)
 	}
 	return res
 }

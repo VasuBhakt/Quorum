@@ -104,9 +104,10 @@ type JSONRPCResponse struct {
 	Error   *JSONRPCError `json:"error,omitempty"`
 }
 
-// Part represents a single content component of an A2A message (e.g., text, attachment locator).
+// Part represents a single content component of an A2A message (e.g., text, attachment locator, or structured data).
 type Part struct {
-	Text      string                 `json:"text"`
+	Text      string                 `json:"text,omitempty"`
+	Data      map[string]interface{} `json:"data,omitempty"`
 	MediaType string                 `json:"mediaType,omitempty"`
 	Filename  string                 `json:"filename,omitempty"`
 	Metadata  map[string]interface{} `json:"metadata,omitempty"`
@@ -130,6 +131,14 @@ type TaskStatus struct {
 	Message *Message `json:"message,omitempty"`
 }
 
+// TaskOwner binds a task to its verified tenant installation, Jira cloud site, and user account.
+// Tagged json:"-" so internal ownership metadata is never serialized into A2A wire responses.
+type TaskOwner struct {
+	InstallationID string `json:"-"`
+	CloudID        string `json:"-"`
+	UserAccountID  string `json:"-"`
+}
+
 // Task represents the canonical A2A task entity tracked by Quorum and Jira Rovo.
 type Task struct {
 	ID        string                 `json:"id"`
@@ -137,6 +146,7 @@ type Task struct {
 	Status    TaskStatus             `json:"status"`
 	Artifacts []Artifact             `json:"artifacts,omitempty"`
 	Metadata  map[string]interface{} `json:"metadata,omitempty"`
+	Owner     *TaskOwner             `json:"-"`
 }
 
 // StatusUpdateEvent is emitted over SSE when task state advances.

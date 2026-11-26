@@ -26,6 +26,8 @@ import (
 	"log"
 	"net/http"
 	"strings"
+
+	"quorum/agent/internal/auth"
 )
 
 // StreamRunner executes a streaming task asynchronously, emitting updates via publish.
@@ -108,6 +110,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	bodyBytes, err := io.ReadAll(r.Body)
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			resp := JSONRPCResponse{
+				JSONRPC: "2.0",
+				ID:      nil,
+				Error:   &JSONRPCError{Code: ErrCodeInvalidRequest, Message: "Request body exceeds maximum allowed size"},
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+			return
+		}
 		WriteJSONRPCError(w, nil, ErrCodeParseError, "Failed to read request body")
 		return
 	}
@@ -143,13 +157,13 @@ func (h *Handler) Dispatch(w http.ResponseWriter, r *http.Request, req *JSONRPCR
 	case MethodSendStreamingMessage:
 		h.handleSendStreamingMessage(w, r, req)
 	case MethodSendMessage:
-		h.handleSendMessage(w, req)
+		h.handleSendMessage(w, r, req)
 	case MethodGetTask:
-		h.handleGetTask(w, req)
+		h.handleGetTask(w, r, req)
 	case MethodSubscribeToTask:
 		h.handleSubscribeToTask(w, r, req)
 	case MethodCancelTask:
-		h.handleCancelTask(w, req)
+		h.handleCancelTask(w, r, req)
 	default:
 		WriteJSONRPCError(w, req.ID, ErrCodeMethodNotFound, fmt.Sprintf("Method not found: %s", req.Method))
 	}
@@ -185,10 +199,19 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// 2. Context ID Resolution (new-context-on-no-contextId)
+	// 2. Identity & Context Resolution
+	callerOwner := callerOwnerFromRequest(r)
+	if err := verifyPayloadIdentity(params, callerOwner); err != nil {
+		WriteJSONRPCError(w, req.ID, ErrCodeUnauthorized, err.Error())
+		return
+	}
+
 	contextID := strings.TrimSpace(params.Message.ContextID)
 	if contextID == "" {
 		contextID = fmt.Sprintf("ctx-%s", NewUUID()[:8])
+	} else if err := h.verifyContextOwnership(contextID, callerOwner); err != nil {
+		WriteJSONRPCError(w, req.ID, ErrCodeUnauthorized, err.Error())
+		return
 	}
 
 	// 3. Context Cardinality & Active Task Verification (one active task per context)
@@ -229,6 +252,7 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 			State:   TaskStateSubmitted,
 			Message: MakeMessage("ROLE_AGENT", "Task acknowledged. Starting Quorum investigation...", taskID, contextID),
 		},
+		Owner: callerOwner,
 	}
 	h.store.SaveTask(initialTask)
 	sub := h.broker.SubscribeNew(taskID)
@@ -353,7 +377,7 @@ func (h *Handler) defaultStreamRunner(_ context.Context, taskID, contextID strin
 // handleSendMessage handles synchronous, non-streaming A2A requests.
 // It creates a task in TASK_STATE_SUBMITTED, processes it through to completion,
 // and returns the final Task object in the JSON-RPC response.
-func (h *Handler) handleSendMessage(w http.ResponseWriter, req *JSONRPCRequest) {
+func (h *Handler) handleSendMessage(w http.ResponseWriter, r *http.Request, req *JSONRPCRequest) {
 	// 1. Parameter Validation
 	if len(req.Params) == 0 {
 		WriteJSONRPCError(w, req.ID, ErrCodeInvalidParams, "Invalid params: parameters required")
@@ -371,10 +395,19 @@ func (h *Handler) handleSendMessage(w http.ResponseWriter, req *JSONRPCRequest) 
 		return
 	}
 
-	// 2. Context ID Resolution (new-context-on-no-contextId)
+	// 2. Identity & Context Resolution
+	callerOwner := callerOwnerFromRequest(r)
+	if err := verifyPayloadIdentity(params, callerOwner); err != nil {
+		WriteJSONRPCError(w, req.ID, ErrCodeUnauthorized, err.Error())
+		return
+	}
+
 	contextID := strings.TrimSpace(params.Message.ContextID)
 	if contextID == "" {
 		contextID = fmt.Sprintf("ctx-%s", NewUUID()[:8])
+	} else if err := h.verifyContextOwnership(contextID, callerOwner); err != nil {
+		WriteJSONRPCError(w, req.ID, ErrCodeUnauthorized, err.Error())
+		return
 	}
 
 	// 3. Context Cardinality & Active Task Verification (one active task per context)
@@ -410,6 +443,7 @@ func (h *Handler) handleSendMessage(w http.ResponseWriter, req *JSONRPCRequest) 
 			State:   TaskStateSubmitted,
 			Message: MakeMessage("ROLE_AGENT", "Task submitted and acknowledged.", taskID, contextID),
 		},
+		Owner: callerOwner,
 	}
 	h.store.SaveTask(task)
 
@@ -425,7 +459,7 @@ func (h *Handler) handleSendMessage(w http.ResponseWriter, req *JSONRPCRequest) 
 }
 
 // handleGetTask retrieves the current persisted snapshot of a task by ID.
-func (h *Handler) handleGetTask(w http.ResponseWriter, req *JSONRPCRequest) {
+func (h *Handler) handleGetTask(w http.ResponseWriter, r *http.Request, req *JSONRPCRequest) {
 	if len(req.Params) == 0 {
 		WriteJSONRPCError(w, req.ID, ErrCodeInvalidParams, "Invalid params: parameters required")
 		return
@@ -444,13 +478,18 @@ func (h *Handler) handleGetTask(w http.ResponseWriter, req *JSONRPCRequest) {
 		return
 	}
 
+	if !isOwnedBy(task.Owner, callerOwnerFromRequest(r)) {
+		WriteJSONRPCError(w, req.ID, ErrCodeUnauthorized, "Unauthorized: task belongs to another tenant or user")
+		return
+	}
+
 	WriteJSONRPCResponse(w, req.ID, task)
 }
 
 // handleCancelTask transitions an active task to TASK_STATE_CANCELED.
 // If the task does not exist, returns TaskNotFound (-32001).
 // If the task is already in a terminal state, returns TaskNotCancelable (-32002).
-func (h *Handler) handleCancelTask(w http.ResponseWriter, req *JSONRPCRequest) {
+func (h *Handler) handleCancelTask(w http.ResponseWriter, r *http.Request, req *JSONRPCRequest) {
 	if len(req.Params) == 0 {
 		WriteJSONRPCError(w, req.ID, ErrCodeInvalidParams, "Invalid params: parameters required")
 		return
@@ -463,6 +502,16 @@ func (h *Handler) handleCancelTask(w http.ResponseWriter, req *JSONRPCRequest) {
 	}
 
 	taskID := strings.TrimSpace(params.GetID())
+	existing, found := h.store.GetTask(taskID)
+	if !found {
+		WriteJSONRPCError(w, req.ID, ErrCodeTaskNotFound, fmt.Sprintf("Task not found: %s", taskID))
+		return
+	}
+	if !isOwnedBy(existing.Owner, callerOwnerFromRequest(r)) {
+		WriteJSONRPCError(w, req.ID, ErrCodeUnauthorized, "Unauthorized: task belongs to another tenant or user")
+		return
+	}
+
 	task, err := h.store.CancelTask(taskID)
 	if err != nil {
 		if err == ErrTaskNotFound {
@@ -506,6 +555,16 @@ func (h *Handler) handleSubscribeToTask(w http.ResponseWriter, r *http.Request, 
 	}
 
 	taskID := strings.TrimSpace(params.GetID())
+	existing, found := h.store.GetTask(taskID)
+	if !found {
+		WriteJSONRPCError(w, req.ID, ErrCodeTaskNotFound, fmt.Sprintf("Task not found: %s", taskID))
+		return
+	}
+	if !isOwnedBy(existing.Owner, callerOwnerFromRequest(r)) {
+		WriteJSONRPCError(w, req.ID, ErrCodeUnauthorized, "Unauthorized: task belongs to another tenant or user")
+		return
+	}
+
 	task, history, sub, err := h.broker.SubscribeExisting(taskID)
 	if err != nil {
 		if errors.Is(err, ErrTaskNotFound) {
@@ -534,4 +593,63 @@ func requiresGateApproval(text string) bool {
 		}
 	}
 	return false
+}
+
+func callerOwnerFromRequest(r *http.Request) *TaskOwner {
+	if r == nil {
+		return nil
+	}
+	caller, ok := auth.CallerFromContext(r.Context())
+	if !ok {
+		return nil
+	}
+	return &TaskOwner{
+		InstallationID: caller.InstallationID,
+		CloudID:        caller.CloudID,
+		UserAccountID:  caller.UserAccountID,
+	}
+}
+
+// isOwnedBy verifies tenant and user ownership. When a task has an owner recorded,
+// the caller must be authenticated and match InstallationID, CloudID, and UserAccountID.
+func isOwnedBy(owner, caller *TaskOwner) bool {
+	if owner == nil || (owner.InstallationID == "" && owner.CloudID == "" && owner.UserAccountID == "") {
+		return true
+	}
+	if caller == nil {
+		return false
+	}
+	return owner.InstallationID == caller.InstallationID &&
+		owner.CloudID == caller.CloudID &&
+		owner.UserAccountID == caller.UserAccountID
+}
+
+// verifyPayloadIdentity enforces AGENTS.md Rule 8: when an initial A2A payload
+// contains data.userAccountId, it must match the /myself-resolved authenticated caller.
+func verifyPayloadIdentity(params InboundMessageParams, caller *TaskOwner) error {
+	for _, p := range params.Message.Parts {
+		if p.Data == nil {
+			continue
+		}
+		if rawID, ok := p.Data["userAccountId"]; ok {
+			payloadID, isStr := rawID.(string)
+			if isStr && strings.TrimSpace(payloadID) != "" {
+				if caller == nil || caller.UserAccountID != strings.TrimSpace(payloadID) {
+					return errors.New("Unauthorized: authenticated caller does not match data.userAccountId")
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// verifyContextOwnership checks that all existing tasks in contextID belong to caller.
+func (h *Handler) verifyContextOwnership(contextID string, caller *TaskOwner) error {
+	tasks := h.store.GetTasksForContext(contextID)
+	for _, t := range tasks {
+		if !isOwnedBy(t.Owner, caller) {
+			return errors.New("Unauthorized: context belongs to another tenant or user")
+		}
+	}
+	return nil
 }

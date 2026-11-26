@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"quorum/agent/internal/a2a"
+	"quorum/agent/internal/auth"
 )
 
 // Helper to decode JSON-RPC response body
@@ -1002,5 +1003,148 @@ func TestSSE_SubscribeToTaskResumeNoDuplicateWork(t *testing.T) {
 	}
 	if events[3].StatusUpdate == nil || events[3].StatusUpdate.Status.State != a2a.TaskStateCompleted {
 		t.Errorf("fourth event should be live COMPLETED statusUpdate, got %+v", events[3])
+	}
+}
+
+// ----------------------------------------------------------------------------
+// 9. P1-06: Caller Identity Mismatch, Cross-User & Cross-Tenant Isolation
+// ----------------------------------------------------------------------------
+
+func TestSecurity_IdentityMismatchFailsClosed(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	caller := &auth.CallerIdentity{
+		InstallationID: "install-1",
+		CloudID:        "cloud-1",
+		UserAccountID:  "acct-bob",
+	}
+
+	payload := `{
+		"jsonrpc": "2.0",
+		"id": "spoof-1",
+		"method": "SendMessage",
+		"params": {
+			"message": {
+				"messageId": "msg-spoof",
+				"taskId": "task-spoof",
+				"parts": [
+					{"text": "@Quorum investigate"},
+					{"data": {"userAccountId": "acct-alice"}}
+				]
+			}
+		}
+	}`
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(payload))
+	r = r.WithContext(auth.WithCaller(r.Context(), caller))
+
+	handler.ServeHTTP(w, r)
+
+	resp := decodeResponse(t, w.Body)
+	if resp.Error == nil || resp.Error.Code != a2a.ErrCodeUnauthorized {
+		t.Fatalf("expected ErrCodeUnauthorized (-32000) on identity mismatch, got %+v", resp.Error)
+	}
+	if _, found := store.GetTask("task-spoof"); found {
+		t.Fatal("task should not have been created after identity mismatch")
+	}
+}
+
+func TestSecurity_CrossUserAndCrossTenantAccessFailsClosed(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	alice := &auth.CallerIdentity{
+		InstallationID: "install-1",
+		CloudID:        "cloud-1",
+		UserAccountID:  "acct-alice",
+	}
+	bobSameSite := &auth.CallerIdentity{
+		InstallationID: "install-1",
+		CloudID:        "cloud-1",
+		UserAccountID:  "acct-bob",
+	}
+	otherTenant := &auth.CallerIdentity{
+		InstallationID: "install-2",
+		CloudID:        "cloud-2",
+		UserAccountID:  "acct-alice",
+	}
+
+	// Alice creates an active task in ctx-alice
+	store.SaveTask(&a2a.Task{
+		ID:        "task-alice-1",
+		ContextID: "ctx-alice",
+		Status:    a2a.TaskStatus{State: a2a.TaskStateInputRequired},
+		Owner: &a2a.TaskOwner{
+			InstallationID: alice.InstallationID,
+			CloudID:        alice.CloudID,
+			UserAccountID:  alice.UserAccountID,
+		},
+	})
+
+	callAs := func(caller *auth.CallerIdentity, body string) a2a.JSONRPCResponse {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(body))
+		if caller != nil {
+			r = r.WithContext(auth.WithCaller(r.Context(), caller))
+		}
+		handler.ServeHTTP(w, r)
+		return decodeResponse(t, w.Body)
+	}
+
+	// 1. Bob (same site) cannot GetTask, SubscribeToTask, CancelTask, or follow-up on Alice's context
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"GetTask", `{"jsonrpc":"2.0","id":"1","method":"GetTask","params":{"id":"task-alice-1"}}`},
+		{"SubscribeToTask", `{"jsonrpc":"2.0","id":"2","method":"SubscribeToTask","params":{"id":"task-alice-1"}}`},
+		{"CancelTask", `{"jsonrpc":"2.0","id":"3","method":"CancelTask","params":{"id":"task-alice-1"}}`},
+		{"ContextFollowUp", `{"jsonrpc":"2.0","id":"4","method":"SendMessage","params":{"message":{"messageId":"m","contextId":"ctx-alice","parts":[{"text":"APPROVE"}]}}}`},
+	} {
+		t.Run("bob_blocked_"+tc.name, func(t *testing.T) {
+			resp := callAs(bobSameSite, tc.body)
+			if resp.Error == nil || resp.Error.Code != a2a.ErrCodeUnauthorized {
+				t.Fatalf("expected ErrCodeUnauthorized (-32000), got %+v", resp.Error)
+			}
+		})
+	}
+
+	// 2. Other tenant cannot GetTask even with same UserAccountID
+	t.Run("other_tenant_blocked_GetTask", func(t *testing.T) {
+		resp := callAs(otherTenant, `{"jsonrpc":"2.0","id":"5","method":"GetTask","params":{"id":"task-alice-1"}}`)
+		if resp.Error == nil || resp.Error.Code != a2a.ErrCodeUnauthorized {
+			t.Fatalf("expected ErrCodeUnauthorized (-32000), got %+v", resp.Error)
+		}
+	})
+
+	// 3. Unauthenticated caller cannot access owned task
+	t.Run("unauthenticated_blocked_GetTask", func(t *testing.T) {
+		resp := callAs(nil, `{"jsonrpc":"2.0","id":"6","method":"GetTask","params":{"id":"task-alice-1"}}`)
+		if resp.Error == nil || resp.Error.Code != a2a.ErrCodeUnauthorized {
+			t.Fatalf("expected ErrCodeUnauthorized (-32000), got %+v", resp.Error)
+		}
+	})
+
+	// 4. Alice herself succeeds
+	t.Run("alice_allowed_GetTask", func(t *testing.T) {
+		resp := callAs(alice, `{"jsonrpc":"2.0","id":"7","method":"GetTask","params":{"id":"task-alice-1"}}`)
+		if resp.Error != nil {
+			t.Fatalf("expected Alice to access her own task, got error %+v", resp.Error)
+		}
+	})
+}
+
+func TestSecurity_RequestBodyCap(t *testing.T) {
+	handler := a2a.NewHandler(nil)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(strings.Repeat("x", 128)))
+	r.Body = http.MaxBytesReader(w, r.Body, 32)
+
+	handler.ServeHTTP(w, r)
+
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 Request Entity Too Large, got %d", w.Code)
 	}
 }
