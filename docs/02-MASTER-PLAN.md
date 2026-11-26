@@ -68,7 +68,7 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
 - [x] **P1-06 FIT verification and request security**
   Do: verify FIT on every request using JWKS, expected issuer/audience and trusted app ID; derive installation / cloud context from verified claims; resolve caller using `x-forge-oauth-user` + Jira `/myself`; enforce owner checks; rate limit and cap bodies / attachments.
   Done when: missing, tampered, expired, wrong-issuer, wrong-audience and wrong-app tokens are rejected; identity mismatch and cross-user access tests fail closed.
-- [ ] **P1-07 Idempotency**
+- [x] **P1-07 Idempotency**
   Done when: replaying the same message id returns the existing task and dispatches nothing new.
 - [ ] **P1-08 Forge app v0**
   Do: manifest following the docs example (rovo:agentConnector with agent2Agent 1.0 and streaming, endpoints, remote with appUserToken, installed trigger, scopes, admin page); connection test.
