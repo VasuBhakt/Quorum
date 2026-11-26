@@ -363,4 +363,18 @@ func runStoreTestSuite(t *testing.T, ctx context.Context, s store.Store) {
 	if err != nil || len(tasks) != 1 {
 		t.Errorf("expected 1 task for context, got %d (err: %v)", len(tasks), err)
 	}
+
+	// 7. Idempotency key registration & lookup
+	existing, isNew, err := s.RegisterMessageID(ctx, "inst-1", "cloud-1", "user-1", "msg-idem-1", "task-001")
+	if err != nil || !isNew || existing != "" {
+		t.Fatalf("expected first RegisterMessageID to succeed as new, got existing=%q isNew=%v err=%v", existing, isNew, err)
+	}
+	existing, isNew, err = s.RegisterMessageID(ctx, "inst-1", "cloud-1", "user-1", "msg-idem-1", "task-duplicate")
+	if err != nil || isNew || existing != "task-001" {
+		t.Fatalf("expected second RegisterMessageID to return existing task-001, got existing=%q isNew=%v err=%v", existing, isNew, err)
+	}
+	gotID, err := s.GetTaskByMessageID(ctx, "inst-1", "cloud-1", "user-1", "msg-idem-1")
+	if err != nil || gotID != "task-001" {
+		t.Fatalf("expected GetTaskByMessageID task-001, got %q (err=%v)", gotID, err)
+	}
 }

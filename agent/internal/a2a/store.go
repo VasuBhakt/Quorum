@@ -48,20 +48,30 @@ type TaskStore interface {
 
 	// GetTasksForContext retrieves all tasks (historical and active) associated with contextID.
 	GetTasksForContext(contextID string) []*Task
+
+	// GetTaskByMessageID looks up an existing taskID for (owner, messageID), if recorded.
+	GetTaskByMessageID(owner *TaskOwner, messageID string) (string, bool)
+
+	// RegisterMessageID atomically records (owner, messageID) -> taskID for idempotency.
+	// If messageID was not seen before for this owner, returns ("", true).
+	// If messageID was already recorded, returns (existingTaskID, false).
+	RegisterMessageID(owner *TaskOwner, messageID, taskID string) (string, bool)
 }
 
 // MemoryTaskStore is an in-memory, thread-safe implementation of TaskStore.
 type MemoryTaskStore struct {
-	mu     sync.RWMutex
-	tasks  map[string]*Task
-	events map[string][]StreamResponse
+	mu      sync.RWMutex
+	tasks   map[string]*Task
+	events  map[string][]StreamResponse
+	msgKeys map[string]string
 }
 
 // NewMemoryTaskStore creates a new empty in-memory task store.
 func NewMemoryTaskStore() *MemoryTaskStore {
 	return &MemoryTaskStore{
-		tasks:  make(map[string]*Task),
-		events: make(map[string][]StreamResponse),
+		tasks:   make(map[string]*Task),
+		events:  make(map[string][]StreamResponse),
+		msgKeys: make(map[string]string),
 	}
 }
 
@@ -175,4 +185,34 @@ func (s *MemoryTaskStore) GetTasksForContext(contextID string) []*Task {
 		}
 	}
 	return matched
+}
+
+// GetTaskByMessageID looks up an existing taskID for (owner, messageID), if recorded.
+func (s *MemoryTaskStore) GetTaskByMessageID(owner *TaskOwner, messageID string) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var inst, cloud, user string
+	if owner != nil {
+		inst, cloud, user = owner.InstallationID, owner.CloudID, owner.UserAccountID
+	}
+	existing, exists := s.msgKeys[inst+"|"+cloud+"|"+user+"|"+messageID]
+	return existing, exists
+}
+
+// RegisterMessageID atomically records (owner, messageID) -> taskID for idempotency.
+func (s *MemoryTaskStore) RegisterMessageID(owner *TaskOwner, messageID, taskID string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var inst, cloud, user string
+	if owner != nil {
+		inst, cloud, user = owner.InstallationID, owner.CloudID, owner.UserAccountID
+	}
+	key := inst + "|" + cloud + "|" + user + "|" + messageID
+	if existing, exists := s.msgKeys[key]; exists {
+		return existing, false
+	}
+	s.msgKeys[key] = taskID
+	return "", true
 }

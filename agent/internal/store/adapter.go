@@ -123,3 +123,45 @@ func (a *A2AAdapter) GetTasksForContext(contextID string) []*a2a.Task {
 	}
 	return res
 }
+
+// GetTaskByMessageID looks up an existing taskID for (owner, messageID) via Store.
+func (a *A2AAdapter) GetTaskByMessageID(owner *a2a.TaskOwner, messageID string) (string, bool) {
+	instID, cloudID, userID := a.installationID, a.cloudID, a.userAccountID
+	if owner != nil {
+		if owner.InstallationID != "" {
+			instID = owner.InstallationID
+		}
+		if owner.CloudID != "" {
+			cloudID = owner.CloudID
+		}
+		if owner.UserAccountID != "" {
+			userID = owner.UserAccountID
+		}
+	}
+	existing, err := a.store.GetTaskByMessageID(context.Background(), instID, cloudID, userID, messageID)
+	if err != nil {
+		return "", false
+	}
+	return existing, true
+}
+
+// RegisterMessageID atomically records (owner, messageID) -> taskID via the underlying Store.
+func (a *A2AAdapter) RegisterMessageID(owner *a2a.TaskOwner, messageID, taskID string) (string, bool) {
+	instID, cloudID, userID := a.installationID, a.cloudID, a.userAccountID
+	if owner != nil {
+		if owner.InstallationID != "" {
+			instID = owner.InstallationID
+		}
+		if owner.CloudID != "" {
+			cloudID = owner.CloudID
+		}
+		if owner.UserAccountID != "" {
+			userID = owner.UserAccountID
+		}
+	}
+	existing, inserted, err := a.store.RegisterMessageID(context.Background(), instID, cloudID, userID, messageID, taskID)
+	if err != nil {
+		return "", true
+	}
+	return existing, inserted
+}

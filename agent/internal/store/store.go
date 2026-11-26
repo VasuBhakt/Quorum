@@ -33,6 +33,10 @@ type Store interface {
 	AppendAudit(ctx context.Context, audit *AuditRecord) error
 	GetAuditLog(ctx context.Context, taskID string) ([]*AuditRecord, error)
 
+	// Idempotency
+	GetTaskByMessageID(ctx context.Context, installationID, cloudID, userAccountID, messageID string) (string, error)
+	RegisterMessageID(ctx context.Context, installationID, cloudID, userAccountID, messageID, taskID string) (string, bool, error)
+
 	// Lifecycle
 	Close() error
 }

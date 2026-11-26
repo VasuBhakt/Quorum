@@ -93,6 +93,16 @@ func (s *SQLiteStore) migrate(ctx context.Context) error {
 
 	CREATE INDEX IF NOT EXISTS idx_audit_task ON audit_logs(task_id);
 	CREATE INDEX IF NOT EXISTS idx_audit_cloud_context ON audit_logs(cloud_id, context_id);
+
+	CREATE TABLE IF NOT EXISTS idempotency_keys (
+		installation_id TEXT NOT NULL,
+		cloud_id TEXT NOT NULL,
+		user_account_id TEXT NOT NULL,
+		message_id TEXT NOT NULL,
+		task_id TEXT NOT NULL,
+		created_at DATETIME NOT NULL,
+		PRIMARY KEY (installation_id, cloud_id, user_account_id, message_id)
+	);
 	`
 	_, err := s.db.ExecContext(ctx, schema)
 	return err
@@ -452,6 +462,65 @@ func (s *SQLiteStore) GetAuditLog(ctx context.Context, taskID string) ([]*AuditR
 		results = append(results, &a)
 	}
 	return results, rows.Err()
+}
+
+// GetTaskByMessageID retrieves the taskID recorded for (tenant, user, messageID) in SQLite.
+func (s *SQLiteStore) GetTaskByMessageID(ctx context.Context, installationID, cloudID, userAccountID, messageID string) (string, error) {
+	var existingTaskID string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT task_id FROM idempotency_keys
+		WHERE installation_id = ? AND cloud_id = ? AND user_account_id = ? AND message_id = ?`,
+		installationID, cloudID, userAccountID, messageID,
+	).Scan(&existingTaskID)
+	if err == sql.ErrNoRows {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return existingTaskID, nil
+}
+
+// RegisterMessageID atomically records (tenant, user, messageID) -> taskID in SQLite.
+// If the key already exists, returns (existingTaskID, false, nil) without overwriting.
+func (s *SQLiteStore) RegisterMessageID(ctx context.Context, installationID, cloudID, userAccountID, messageID, taskID string) (string, bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `
+		INSERT OR IGNORE INTO idempotency_keys (
+			installation_id, cloud_id, user_account_id, message_id, task_id, created_at
+		) VALUES (?, ?, ?, ?, ?, ?)`,
+		installationID, cloudID, userAccountID, messageID, taskID, time.Now().UTC().Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return "", false, err
+	}
+
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return "", false, err
+	}
+	if rows == 1 {
+		if err := tx.Commit(); err != nil {
+			return "", false, err
+		}
+		return "", true, nil
+	}
+
+	var existingTaskID string
+	err = tx.QueryRowContext(ctx, `
+		SELECT task_id FROM idempotency_keys
+		WHERE installation_id = ? AND cloud_id = ? AND user_account_id = ? AND message_id = ?`,
+		installationID, cloudID, userAccountID, messageID,
+	).Scan(&existingTaskID)
+	if err != nil {
+		return "", false, err
+	}
+	return existingTaskID, false, nil
 }
 
 // Close closes the underlying SQLite database connection.

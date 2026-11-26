@@ -14,18 +14,20 @@ import (
 // MemoryStore is an in-memory, thread-safe implementation of Store.
 // It is intended for fast isolated unit testing, local benchmarking, and ephemeral runs.
 type MemoryStore struct {
-	mu     sync.RWMutex
-	tasks  map[string]*TaskRecord
-	events map[string][]EventRecord
-	audits []*AuditRecord
+	mu      sync.RWMutex
+	tasks   map[string]*TaskRecord
+	events  map[string][]EventRecord
+	audits  []*AuditRecord
+	msgKeys map[string]string
 }
 
 // NewMemoryStore creates a new initialized in-memory store.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		tasks:  make(map[string]*TaskRecord),
-		events: make(map[string][]EventRecord),
-		audits: make([]*AuditRecord, 0),
+		tasks:   make(map[string]*TaskRecord),
+		events:  make(map[string][]EventRecord),
+		audits:  make([]*AuditRecord, 0),
+		msgKeys: make(map[string]string),
 	}
 }
 
@@ -190,6 +192,32 @@ func (s *MemoryStore) GetAuditLog(ctx context.Context, taskID string) ([]*AuditR
 		}
 	}
 	return results, nil
+}
+
+// GetTaskByMessageID retrieves the taskID recorded for (tenant, user, messageID).
+func (s *MemoryStore) GetTaskByMessageID(ctx context.Context, installationID, cloudID, userAccountID, messageID string) (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	key := installationID + "|" + cloudID + "|" + userAccountID + "|" + messageID
+	existing, exists := s.msgKeys[key]
+	if !exists {
+		return "", ErrNotFound
+	}
+	return existing, nil
+}
+
+// RegisterMessageID atomically records (tenant, user, messageID) -> taskID for idempotency.
+func (s *MemoryStore) RegisterMessageID(ctx context.Context, installationID, cloudID, userAccountID, messageID, taskID string) (string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key := installationID + "|" + cloudID + "|" + userAccountID + "|" + messageID
+	if existing, exists := s.msgKeys[key]; exists {
+		return existing, false, nil
+	}
+	s.msgKeys[key] = taskID
+	return "", true, nil
 }
 
 // Close is a no-op for in-memory storage.
