@@ -65,7 +65,7 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
 - [x] **P1-05 SSE streamer and SubscribeToTask**
   Do: per-task event log; first event is the task; statusUpdate and artifactUpdate events; keepalive; close on terminal state; SubscribeToTask returns the current task then later updates (UnsupportedOperation if terminal).
   Done when: tests cover normal stream, client disconnect, SubscribeToTask resume with no duplicate work.
-- [ ] **P1-06 FIT verification and request security**
+- [x] **P1-06 FIT verification and request security**
   Do: verify FIT on every request using JWKS, expected issuer/audience and trusted app ID; derive installation / cloud context from verified claims; resolve caller using `x-forge-oauth-user` + Jira `/myself`; enforce owner checks; rate limit and cap bodies / attachments.
   Done when: missing, tampered, expired, wrong-issuer, wrong-audience and wrong-app tokens are rejected; identity mismatch and cross-user access tests fail closed.
 - [ ] **P1-07 Idempotency**
