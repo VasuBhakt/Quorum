@@ -42,6 +42,18 @@ type Config struct {
 
 	// SSESubscriberBufferSize is the per-subscriber channel buffer capacity for live SSE events.
 	SSESubscriberBufferSize int
+
+	// MaxRequestBodyBytes caps inbound JSON-RPC HTTP request bodies to protect memory.
+	MaxRequestBodyBytes int64
+
+	// MaxAttachmentBytes caps individual Jira incident attachment downloads.
+	MaxAttachmentBytes int64
+
+	// RateLimitRPS is the sustained per-caller requests-per-second limit.
+	RateLimitRPS float64
+
+	// RateLimitBurst is the maximum token-bucket burst allowed per caller.
+	RateLimitBurst int
 }
 
 // Load reads configuration from environment variables, falling back to sensible defaults.
@@ -57,6 +69,10 @@ func Load() (*Config, error) {
 		DatabasePath:            getEnv("DATABASE_PATH", ""),
 		SSEKeepaliveInterval:    getDurationEnv("SSE_KEEPALIVE_INTERVAL", 15*time.Second),
 		SSESubscriberBufferSize: getIntEnv("SSE_SUBSCRIBER_BUFFER_SIZE", 64),
+		MaxRequestBodyBytes:     getInt64Env("MAX_REQUEST_BODY_BYTES", 1048576),
+		MaxAttachmentBytes:      getInt64Env("MAX_ATTACHMENT_BYTES", 5242880),
+		RateLimitRPS:            getFloatEnv("RATE_LIMIT_RPS", 10.0),
+		RateLimitBurst:          getIntEnv("RATE_LIMIT_BURST", 20),
 	}
 
 	if cfg.Port == "" {
@@ -114,4 +130,30 @@ func getIntEnv(key string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+// getInt64Env parses an environment variable as a positive int64 or returns fallback.
+func getInt64Env(key string, fallback int64) int64 {
+	val := os.Getenv(key)
+	if val == "" {
+		return fallback
+	}
+	n, err := strconv.ParseInt(val, 10, 64)
+	if err != nil || n <= 0 {
+		return fallback
+	}
+	return n
+}
+
+// getFloatEnv parses an environment variable as a positive float64 or returns fallback.
+func getFloatEnv(key string, fallback float64) float64 {
+	val := os.Getenv(key)
+	if val == "" {
+		return fallback
+	}
+	f, err := strconv.ParseFloat(val, 64)
+	if err != nil || f <= 0 {
+		return fallback
+	}
+	return f
 }

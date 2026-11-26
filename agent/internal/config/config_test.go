@@ -46,6 +46,18 @@ func TestConfig_Defaults(t *testing.T) {
 	if cfg.SSESubscriberBufferSize != 64 {
 		t.Errorf("expected default SSESubscriberBufferSize 64, got %d", cfg.SSESubscriberBufferSize)
 	}
+	if cfg.MaxRequestBodyBytes != 1048576 {
+		t.Errorf("expected default MaxRequestBodyBytes 1048576, got %d", cfg.MaxRequestBodyBytes)
+	}
+	if cfg.MaxAttachmentBytes != 5242880 {
+		t.Errorf("expected default MaxAttachmentBytes 5242880, got %d", cfg.MaxAttachmentBytes)
+	}
+	if cfg.RateLimitRPS != 10.0 {
+		t.Errorf("expected default RateLimitRPS 10.0, got %f", cfg.RateLimitRPS)
+	}
+	if cfg.RateLimitBurst != 20 {
+		t.Errorf("expected default RateLimitBurst 20, got %d", cfg.RateLimitBurst)
+	}
 }
 
 func TestConfig_Overrides(t *testing.T) {
