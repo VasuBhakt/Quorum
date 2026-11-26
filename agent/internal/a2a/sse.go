@@ -227,9 +227,13 @@ func (b *SSEBroker) StreamToHTTP(
 		flusher.Flush()
 	}
 
-	// 1. When resuming via SubscribeToTask, always emit current task snapshot first.
+	// 1. When resuming or replaying idempotently, always emit current task snapshot first.
+	// If the task is already terminal, close the stream immediately.
 	if initialTask != nil {
 		writeEvent(StreamResponse{Task: initialTask})
+		if IsTerminal(initialTask.Status.State) {
+			return nil
+		}
 	}
 
 	// 2. Replay historical events recorded before subscription (skipping duplicate initial Task).

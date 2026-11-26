@@ -214,7 +214,17 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// 3. Context Cardinality & Active Task Verification (one active task per context)
+	// 3. Idempotency Pre-Check (P1-07): if messageId was already processed for this caller,
+	// return/stream the existing task and dispatch nothing new.
+	messageID := strings.TrimSpace(params.Message.MessageID)
+	if messageID != "" {
+		if existingTaskID, found := h.store.GetTaskByMessageID(callerOwner, messageID); found {
+			h.replayIdempotentStream(w, r, req.ID, existingTaskID, callerOwner)
+			return
+		}
+	}
+
+	// 4. Context Cardinality & Active Task Verification (one active task per context)
 	activeTask, hasActive := h.store.GetActiveTaskForContext(contextID)
 	var taskID string
 
@@ -240,6 +250,14 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 					fmt.Sprintf("Cannot reuse terminal task %s in state %s", taskID, existing.Status.State))
 				return
 			}
+		}
+	}
+
+	// Atomic idempotency registration with resolved taskID (prevents concurrent duplicate dispatch)
+	if messageID != "" {
+		if existingTaskID, isNew := h.store.RegisterMessageID(callerOwner, messageID, taskID); !isNew {
+			h.replayIdempotentStream(w, r, req.ID, existingTaskID, callerOwner)
+			return
 		}
 	}
 
@@ -410,7 +428,16 @@ func (h *Handler) handleSendMessage(w http.ResponseWriter, r *http.Request, req 
 		return
 	}
 
-	// 3. Context Cardinality & Active Task Verification (one active task per context)
+	// 3. Idempotency Pre-Check (P1-07)
+	messageID := strings.TrimSpace(params.Message.MessageID)
+	if messageID != "" {
+		if existingTaskID, found := h.store.GetTaskByMessageID(callerOwner, messageID); found {
+			h.replayIdempotentSync(w, req.ID, existingTaskID, callerOwner)
+			return
+		}
+	}
+
+	// 4. Context Cardinality & Active Task Verification (one active task per context)
 	activeTask, hasActive := h.store.GetActiveTaskForContext(contextID)
 	var taskID string
 
@@ -432,6 +459,14 @@ func (h *Handler) handleSendMessage(w http.ResponseWriter, r *http.Request, req 
 					fmt.Sprintf("Cannot reuse terminal task %s in state %s", taskID, existing.Status.State))
 				return
 			}
+		}
+	}
+
+	// Atomic idempotency registration with resolved taskID
+	if messageID != "" {
+		if existingTaskID, isNew := h.store.RegisterMessageID(callerOwner, messageID, taskID); !isNew {
+			h.replayIdempotentSync(w, req.ID, existingTaskID, callerOwner)
+			return
 		}
 	}
 
@@ -652,4 +687,39 @@ func (h *Handler) verifyContextOwnership(contextID string, caller *TaskOwner) er
 		}
 	}
 	return nil
+}
+
+func (h *Handler) replayIdempotentSync(w http.ResponseWriter, rpcID interface{}, existingTaskID string, callerOwner *TaskOwner) {
+	existingTask, found := h.store.GetTask(existingTaskID)
+	if !found {
+		WriteJSONRPCError(w, rpcID, ErrCodeTaskNotFound, fmt.Sprintf("Idempotent task not found: %s", existingTaskID))
+		return
+	}
+	if !isOwnedBy(existingTask.Owner, callerOwner) {
+		WriteJSONRPCError(w, rpcID, ErrCodeUnauthorized, "Unauthorized: task belongs to another tenant or user")
+		return
+	}
+	WriteJSONRPCResponse(w, rpcID, StreamResponse{Task: existingTask})
+}
+
+func (h *Handler) replayIdempotentStream(w http.ResponseWriter, r *http.Request, rpcID interface{}, existingTaskID string, callerOwner *TaskOwner) {
+	existingTask, found := h.store.GetTask(existingTaskID)
+	if !found {
+		WriteJSONRPCError(w, rpcID, ErrCodeTaskNotFound, fmt.Sprintf("Idempotent task not found: %s", existingTaskID))
+		return
+	}
+	if !isOwnedBy(existingTask.Owner, callerOwner) {
+		WriteJSONRPCError(w, rpcID, ErrCodeUnauthorized, "Unauthorized: task belongs to another tenant or user")
+		return
+	}
+	if IsTerminal(existingTask.Status.State) {
+		_ = h.broker.StreamToHTTP(w, r, rpcID, existingTask.ID, existingTask, nil, nil)
+		return
+	}
+	task, history, sub, err := h.broker.SubscribeExisting(existingTask.ID)
+	if err != nil {
+		WriteJSONRPCError(w, rpcID, ErrCodeInternalError, err.Error())
+		return
+	}
+	_ = h.broker.StreamToHTTP(w, r, rpcID, existingTask.ID, task, history, sub)
 }

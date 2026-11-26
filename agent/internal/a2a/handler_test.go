@@ -1148,3 +1148,172 @@ func TestSecurity_RequestBodyCap(t *testing.T) {
 		t.Fatalf("expected 413 Request Entity Too Large, got %d", w.Code)
 	}
 }
+
+// ----------------------------------------------------------------------------
+// 10. P1-07: Message Idempotency
+// ----------------------------------------------------------------------------
+
+func TestIdempotency_SendMessageReplay(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	alice := &auth.CallerIdentity{
+		InstallationID: "install-1",
+		CloudID:        "cloud-1",
+		UserAccountID:  "acct-alice",
+	}
+
+	payload := `{
+		"jsonrpc": "2.0",
+		"id": "idem-sync-1",
+		"method": "SendMessage",
+		"params": {
+			"message": {
+				"messageId": "msg-idem-sync-1",
+				"contextId": "ctx-idem-sync",
+				"parts": [{"text": "@Quorum investigate"}]
+			}
+		}
+	}`
+
+	call := func(caller *auth.CallerIdentity) a2a.StreamResponse {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(payload))
+		r = r.WithContext(auth.WithCaller(r.Context(), caller))
+		handler.ServeHTTP(w, r)
+		resp := decodeResponse(t, w.Body)
+		if resp.Error != nil {
+			t.Fatalf("unexpected error: %+v", resp.Error)
+		}
+		b, _ := json.Marshal(resp.Result)
+		var sr a2a.StreamResponse
+		_ = json.Unmarshal(b, &sr)
+		return sr
+	}
+
+	first := call(alice)
+	second := call(alice)
+
+	if first.Task == nil || second.Task == nil {
+		t.Fatalf("expected tasks in both responses")
+	}
+	if first.Task.ID != second.Task.ID {
+		t.Errorf("replay created a new task %s instead of returning existing %s", second.Task.ID, first.Task.ID)
+	}
+	if tasks := store.GetTasksForContext("ctx-idem-sync"); len(tasks) != 1 {
+		t.Errorf("expected exactly 1 task in context after replay, got %d", len(tasks))
+	}
+
+	// Different user with the same messageId must NOT collide with Alice's task
+	bob := &auth.CallerIdentity{
+		InstallationID: "install-1",
+		CloudID:        "cloud-1",
+		UserAccountID:  "acct-bob",
+	}
+	bobPayload := strings.ReplaceAll(payload, "ctx-idem-sync", "ctx-idem-bob")
+	wBob := httptest.NewRecorder()
+	rBob := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(bobPayload))
+	rBob = rBob.WithContext(auth.WithCaller(rBob.Context(), bob))
+	handler.ServeHTTP(wBob, rBob)
+	respBob := decodeResponse(t, wBob.Body)
+	if respBob.Error != nil {
+		t.Fatalf("expected Bob with own context to succeed, got %+v", respBob.Error)
+	}
+	bBob, _ := json.Marshal(respBob.Result)
+	var srBob a2a.StreamResponse
+	_ = json.Unmarshal(bBob, &srBob)
+	if srBob.Task.ID == first.Task.ID {
+		t.Errorf("Bob's task ID should be distinct from Alice's task ID")
+	}
+}
+
+func TestIdempotency_SendStreamingMessageReplayDispatchesNothingNew(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	var execCount int32
+	workingStarted := make(chan struct{})
+	allowFinish := make(chan struct{})
+
+	handler.SetStreamRunner(func(_ context.Context, taskID, contextID string, _ a2a.InboundMessageParams, publish func(a2a.StreamResponse)) {
+		atomic.AddInt32(&execCount, 1)
+
+		wMsg := a2a.MakeMessage("ROLE_AGENT", "Working", taskID, contextID)
+		_, _ = store.UpdateStatus(taskID, a2a.TaskStateWorking, wMsg)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    taskID,
+				ContextID: contextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateWorking, Message: wMsg},
+			},
+		})
+		close(workingStarted)
+
+		<-allowFinish
+
+		cMsg := a2a.MakeMessage("ROLE_AGENT", "Done", taskID, contextID)
+		_, _ = store.UpdateStatus(taskID, a2a.TaskStateCompleted, cMsg)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    taskID,
+				ContextID: contextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateCompleted, Message: cMsg},
+			},
+		})
+	})
+
+	payload := `{
+		"jsonrpc": "2.0",
+		"id": "idem-stream-1",
+		"method": "SendStreamingMessage",
+		"params": {
+			"message": {
+				"messageId": "msg-idem-stream-1",
+				"contextId": "ctx-idem-stream",
+				"parts": [{"text": "@Quorum investigate"}]
+			}
+		}
+	}`
+
+	// 1. Initial call starts running
+	w1 := newSyncSSEWriter(nil)
+	r1 := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(payload))
+	done1 := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(w1, r1)
+		close(done1)
+	}()
+
+	<-workingStarted
+
+	// 2. Replay same messageId WHILE task is still WORKING -> attaches to existing stream, dispatches nothing new
+	w2 := newSyncSSEWriter(nil)
+	r2 := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(payload))
+	done2 := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(w2, r2)
+		close(done2)
+	}()
+
+	// Unblock completion
+	close(allowFinish)
+	<-done1
+	<-done2
+
+	if got := atomic.LoadInt32(&execCount); got != 1 {
+		t.Fatalf("expected runner to execute exactly once across replay, got %d", got)
+	}
+
+	// 3. Replay same messageId AFTER task is COMPLETED -> returns existing terminal task, still execCount == 1
+	w3 := newSyncSSEWriter(nil)
+	r3 := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(payload))
+	handler.ServeHTTP(w3, r3)
+
+	if got := atomic.LoadInt32(&execCount); got != 1 {
+		t.Fatalf("expected runner to remain at 1 after terminal replay, got %d", got)
+	}
+	events3 := parseSSEEvents(t, w3.BodyString())
+	if len(events3) != 1 || events3[0].Task == nil || events3[0].Task.Status.State != a2a.TaskStateCompleted {
+		t.Fatalf("expected terminal replay to emit single COMPLETED Task snapshot, got %+v", events3)
+	}
+}
