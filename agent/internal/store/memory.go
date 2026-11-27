@@ -14,20 +14,22 @@ import (
 // MemoryStore is an in-memory, thread-safe implementation of Store.
 // It is intended for fast isolated unit testing, local benchmarking, and ephemeral runs.
 type MemoryStore struct {
-	mu      sync.RWMutex
-	tasks   map[string]*TaskRecord
-	events  map[string][]EventRecord
-	audits  []*AuditRecord
-	msgKeys map[string]string
+	mu            sync.RWMutex
+	tasks         map[string]*TaskRecord
+	events        map[string][]EventRecord
+	audits        []*AuditRecord
+	msgKeys       map[string]string
+	installations map[string]*InstallationRecord
 }
 
 // NewMemoryStore creates a new initialized in-memory store.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		tasks:   make(map[string]*TaskRecord),
-		events:  make(map[string][]EventRecord),
-		audits:  make([]*AuditRecord, 0),
-		msgKeys: make(map[string]string),
+		tasks:         make(map[string]*TaskRecord),
+		events:        make(map[string][]EventRecord),
+		audits:        make([]*AuditRecord, 0),
+		msgKeys:       make(map[string]string),
+		installations: make(map[string]*InstallationRecord),
 	}
 }
 
@@ -218,6 +220,60 @@ func (s *MemoryStore) RegisterMessageID(ctx context.Context, installationID, clo
 	}
 	s.msgKeys[key] = taskID
 	return "", true, nil
+}
+
+// UpsertInstallation persists or reactivates a site installation. If the same cloudId
+// previously had another active installationId, that prior record is marked inactive (ADR-014).
+func (s *MemoryStore) UpsertInstallation(ctx context.Context, inst *InstallationRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now().UTC()
+	if inst.CloudID != "" {
+		for id, existing := range s.installations {
+			if existing.CloudID == inst.CloudID && id != inst.InstallationID && existing.Active {
+				existing.Active = false
+				t := now
+				existing.UninstalledAt = &t
+			}
+		}
+	}
+
+	copyRec := *inst
+	if copyRec.InstalledAt.IsZero() {
+		copyRec.InstalledAt = now
+	}
+	copyRec.UninstalledAt = nil
+	s.installations[inst.InstallationID] = &copyRec
+	return nil
+}
+
+// GetInstallation retrieves an installation record by installationID.
+func (s *MemoryStore) GetInstallation(ctx context.Context, installationID string) (*InstallationRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	rec, exists := s.installations[installationID]
+	if !exists {
+		return nil, ErrNotFound
+	}
+	copyRec := *rec
+	return &copyRec, nil
+}
+
+// MarkUninstalled marks an installation as inactive while preserving audit history.
+func (s *MemoryStore) MarkUninstalled(ctx context.Context, installationID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rec, exists := s.installations[installationID]
+	if !exists {
+		return ErrNotFound
+	}
+	now := time.Now().UTC()
+	rec.Active = false
+	rec.UninstalledAt = &now
+	return nil
 }
 
 // Close is a no-op for in-memory storage.

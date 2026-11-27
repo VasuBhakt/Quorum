@@ -101,3 +101,16 @@ type AuditRecord struct {
 	Details        map[string]interface{} `json:"details,omitempty"`
 	CreatedAt      time.Time              `json:"createdAt"`
 }
+
+// InstallationRecord tracks a Jira site installation derived from verified FIT claims.
+// Reinstalling Quorum on the same cloudId produces a new installationId; older active
+// installations for that cloudId are marked inactive per ADR-014.
+type InstallationRecord struct {
+	InstallationID  string     `json:"installationId"`
+	CloudID         string     `json:"cloudId"`
+	ApiBaseUrl      string     `json:"apiBaseUrl"`
+	EnvironmentType string     `json:"environmentType,omitempty"`
+	Active          bool       `json:"active"`
+	InstalledAt     time.Time  `json:"installedAt"`
+	UninstalledAt   *time.Time `json:"uninstalledAt,omitempty"`
+}

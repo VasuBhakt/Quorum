@@ -4,8 +4,10 @@ package store
 
 import (
 	"context"
+	"errors"
 
 	"quorum/agent/internal/a2a"
+	"quorum/agent/internal/auth"
 )
 
 // A2AAdapter wraps a Store implementation to satisfy the a2a.TaskStore interface
@@ -164,4 +166,52 @@ func (a *A2AAdapter) RegisterMessageID(owner *a2a.TaskOwner, messageID, taskID s
 		return "", true
 	}
 	return existing, inserted
+}
+
+// InstallationAdapter bridges store.Store to auth.InstallationStore.
+type InstallationAdapter struct {
+	store Store
+}
+
+// NewInstallationAdapter creates an InstallationAdapter backed by store.Store.
+func NewInstallationAdapter(s Store) *InstallationAdapter {
+	return &InstallationAdapter{store: s}
+}
+
+// UpsertInstallation persists or updates a site installation.
+func (a *InstallationAdapter) UpsertInstallation(ctx context.Context, rec *auth.InstallationRecord) error {
+	return a.store.UpsertInstallation(ctx, &InstallationRecord{
+		InstallationID:  rec.InstallationID,
+		CloudID:         rec.CloudID,
+		ApiBaseUrl:      rec.ApiBaseUrl,
+		EnvironmentType: rec.EnvironmentType,
+		Active:          rec.Active,
+	})
+}
+
+// GetInstallation retrieves an installation by ID, returning auth.ErrInstallationNotFound if missing.
+func (a *InstallationAdapter) GetInstallation(ctx context.Context, installationID string) (*auth.InstallationRecord, error) {
+	rec, err := a.store.GetInstallation(ctx, installationID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, auth.ErrInstallationNotFound
+		}
+		return nil, err
+	}
+	return &auth.InstallationRecord{
+		InstallationID:  rec.InstallationID,
+		CloudID:         rec.CloudID,
+		ApiBaseUrl:      rec.ApiBaseUrl,
+		EnvironmentType: rec.EnvironmentType,
+		Active:          rec.Active,
+	}, nil
+}
+
+// MarkUninstalled deactivates an installation record.
+func (a *InstallationAdapter) MarkUninstalled(ctx context.Context, installationID string) error {
+	err := a.store.MarkUninstalled(ctx, installationID)
+	if errors.Is(err, ErrNotFound) {
+		return auth.ErrInstallationNotFound
+	}
+	return err
 }

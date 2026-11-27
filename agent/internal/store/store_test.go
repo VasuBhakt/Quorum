@@ -377,4 +377,46 @@ func runStoreTestSuite(t *testing.T, ctx context.Context, s store.Store) {
 	if err != nil || gotID != "task-001" {
 		t.Fatalf("expected GetTaskByMessageID task-001, got %q (err=%v)", gotID, err)
 	}
+
+	// 8. Installation lifecycle (install, uninstall, reinstall on same cloudId)
+	if err := s.UpsertInstallation(ctx, &store.InstallationRecord{
+		InstallationID:  "inst-a",
+		CloudID:         "cloud-x",
+		ApiBaseUrl:      "https://api.atlassian.com/ex/jira/cloud-x",
+		EnvironmentType: "PRODUCTION",
+		Active:          true,
+	}); err != nil {
+		t.Fatalf("UpsertInstallation inst-a failed: %v", err)
+	}
+	instA, err := s.GetInstallation(ctx, "inst-a")
+	if err != nil || !instA.Active || instA.CloudID != "cloud-x" {
+		t.Fatalf("expected active inst-a, got %+v (err=%v)", instA, err)
+	}
+
+	// Reinstall on same cloud-x with inst-b deactivates inst-a
+	if err := s.UpsertInstallation(ctx, &store.InstallationRecord{
+		InstallationID:  "inst-b",
+		CloudID:         "cloud-x",
+		ApiBaseUrl:      "https://api.atlassian.com/ex/jira/cloud-x",
+		EnvironmentType: "PRODUCTION",
+		Active:          true,
+	}); err != nil {
+		t.Fatalf("UpsertInstallation inst-b failed: %v", err)
+	}
+	instAAfter, _ := s.GetInstallation(ctx, "inst-a")
+	if instAAfter.Active {
+		t.Error("expected inst-a to be deactivated after reinstall with inst-b")
+	}
+	instB, _ := s.GetInstallation(ctx, "inst-b")
+	if !instB.Active {
+		t.Error("expected inst-b to be active")
+	}
+
+	if err := s.MarkUninstalled(ctx, "inst-b"); err != nil {
+		t.Fatalf("MarkUninstalled inst-b failed: %v", err)
+	}
+	instBAfter, _ := s.GetInstallation(ctx, "inst-b")
+	if instBAfter.Active {
+		t.Error("expected inst-b to be inactive after MarkUninstalled")
+	}
 }

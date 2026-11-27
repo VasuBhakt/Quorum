@@ -103,6 +103,18 @@ func (s *SQLiteStore) migrate(ctx context.Context) error {
 		created_at DATETIME NOT NULL,
 		PRIMARY KEY (installation_id, cloud_id, user_account_id, message_id)
 	);
+
+	CREATE TABLE IF NOT EXISTS installations (
+		installation_id TEXT PRIMARY KEY,
+		cloud_id TEXT NOT NULL,
+		api_base_url TEXT NOT NULL,
+		environment_type TEXT,
+		active INTEGER NOT NULL DEFAULT 1,
+		installed_at DATETIME NOT NULL,
+		uninstalled_at DATETIME
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_installations_cloud ON installations(cloud_id);
 	`
 	_, err := s.db.ExecContext(ctx, schema)
 	return err
@@ -521,6 +533,108 @@ func (s *SQLiteStore) RegisterMessageID(ctx context.Context, installationID, clo
 		return "", false, err
 	}
 	return existingTaskID, false, nil
+}
+
+// UpsertInstallation persists or reactivates a site installation in SQLite.
+// If the same cloudId had an older active installationId, it is deactivated (ADR-014).
+func (s *SQLiteStore) UpsertInstallation(ctx context.Context, inst *InstallationRecord) error {
+	now := time.Now().UTC()
+	if inst.InstalledAt.IsZero() {
+		inst.InstalledAt = now
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if inst.CloudID != "" {
+		_, err = tx.ExecContext(ctx, `
+			UPDATE installations
+			SET active = 0, uninstalled_at = ?
+			WHERE cloud_id = ? AND installation_id != ? AND active = 1`,
+			now.Format(time.RFC3339Nano), inst.CloudID, inst.InstallationID,
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	activeInt := 0
+	if inst.Active {
+		activeInt = 1
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO installations (
+			installation_id, cloud_id, api_base_url, environment_type, active, installed_at, uninstalled_at
+		) VALUES (?, ?, ?, ?, ?, ?, NULL)
+		ON CONFLICT(installation_id) DO UPDATE SET
+			cloud_id = excluded.cloud_id,
+			api_base_url = excluded.api_base_url,
+			environment_type = excluded.environment_type,
+			active = excluded.active,
+			installed_at = excluded.installed_at,
+			uninstalled_at = NULL`,
+		inst.InstallationID, inst.CloudID, inst.ApiBaseUrl, inst.EnvironmentType, activeInt, inst.InstalledAt.Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// GetInstallation retrieves an installation record by installationID from SQLite.
+func (s *SQLiteStore) GetInstallation(ctx context.Context, installationID string) (*InstallationRecord, error) {
+	var rec InstallationRecord
+	var activeInt int
+	var envType, installedAtStr, uninstalledAtStr sql.NullString
+
+	err := s.db.QueryRowContext(ctx, `
+		SELECT installation_id, cloud_id, api_base_url, environment_type, active, installed_at, uninstalled_at
+		FROM installations WHERE installation_id = ?`, installationID,
+	).Scan(
+		&rec.InstallationID, &rec.CloudID, &rec.ApiBaseUrl, &envType, &activeInt, &installedAtStr, &uninstalledAtStr,
+	)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	rec.Active = activeInt == 1
+	if envType.Valid {
+		rec.EnvironmentType = envType.String
+	}
+	if installedAtStr.Valid {
+		rec.InstalledAt, _ = time.Parse(time.RFC3339Nano, installedAtStr.String)
+	}
+	if uninstalledAtStr.Valid && uninstalledAtStr.String != "" {
+		t, err := time.Parse(time.RFC3339Nano, uninstalledAtStr.String)
+		if err == nil {
+			rec.UninstalledAt = &t
+		}
+	}
+	return &rec, nil
+}
+
+// MarkUninstalled marks an installation inactive in SQLite.
+func (s *SQLiteStore) MarkUninstalled(ctx context.Context, installationID string) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE installations SET active = 0, uninstalled_at = ?
+		WHERE installation_id = ?`, now, installationID)
+	if err != nil {
+		return err
+	}
+	rows, err := res.RowsAffected()
+	if err != nil || rows == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // Close closes the underlying SQLite database connection.

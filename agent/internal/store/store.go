@@ -37,6 +37,11 @@ type Store interface {
 	GetTaskByMessageID(ctx context.Context, installationID, cloudID, userAccountID, messageID string) (string, error)
 	RegisterMessageID(ctx context.Context, installationID, cloudID, userAccountID, messageID, taskID string) (string, bool, error)
 
+	// Tenant installation lifecycle (P1-09)
+	UpsertInstallation(ctx context.Context, inst *InstallationRecord) error
+	GetInstallation(ctx context.Context, installationID string) (*InstallationRecord, error)
+	MarkUninstalled(ctx context.Context, installationID string) error
+
 	// Lifecycle
 	Close() error
 }
