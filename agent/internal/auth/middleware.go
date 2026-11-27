@@ -13,6 +13,7 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -25,11 +26,12 @@ type SecurityConfig struct {
 }
 
 // SecurityMiddleware wraps an HTTP handler with fail-closed FIT verification,
-// user identity resolution, rate limiting, and body size capping.
+// installation auto-provisioning, user identity resolution, rate limiting, and body size capping.
 type SecurityMiddleware struct {
 	fitValidator *FITValidator
 	userResolver UserResolver
 	rateLimiter  *RateLimiter
+	installStore InstallationStore
 	cfg          SecurityConfig
 }
 
@@ -46,6 +48,13 @@ func NewSecurityMiddleware(
 		rateLimiter:  rateLimiter,
 		cfg:          cfg,
 	}
+}
+
+// WithInstallationStore attaches an InstallationStore for tenant auto-provisioning
+// and uninstalled-site rejection.
+func (m *SecurityMiddleware) WithInstallationStore(store InstallationStore) *SecurityMiddleware {
+	m.installStore = store
+	return m
 }
 
 type jsonRPCErrorEnvelope struct {
@@ -77,6 +86,30 @@ func (m *SecurityMiddleware) Wrap(next http.Handler) http.Handler {
 			log.Printf("[AUTH REJECT] FIT verification failed: %v", err)
 			writeSecurityError(w, http.StatusUnauthorized, -32000, fmt.Sprintf("Unauthorized: %v", err))
 			return
+		}
+
+		// 1b. Installation check & zero-config auto-provisioning (P1-09 / ADR-014):
+		// - If recorded as uninstalled (Active == false), fail closed.
+		// - If not yet recorded, auto-provision from verified FIT claims so fresh sites work immediately.
+		if m.installStore != nil && verifiedFIT.InstallationID != "" {
+			inst, err := m.installStore.GetInstallation(r.Context(), verifiedFIT.InstallationID)
+			if err != nil {
+				if errors.Is(err, ErrInstallationNotFound) {
+					_ = m.installStore.UpsertInstallation(r.Context(), &InstallationRecord{
+						InstallationID:  verifiedFIT.InstallationID,
+						CloudID:         verifiedFIT.CloudID,
+						ApiBaseUrl:      verifiedFIT.ApiBaseUrl,
+						EnvironmentType: verifiedFIT.EnvironmentType,
+						Active:          true,
+					})
+					log.Printf("[AUTO-PROVISION] Provisioned cloudId=%s installationId=%s",
+						verifiedFIT.CloudID, verifiedFIT.InstallationID)
+				}
+			} else if !inst.Active {
+				log.Printf("[AUTH REJECT] Uninstalled installationId=%s attempted access", verifiedFIT.InstallationID)
+				writeSecurityError(w, http.StatusUnauthorized, -32000, "Unauthorized: app installation is inactive")
+				return
+			}
 		}
 
 		// 2. Resolve caller identity via x-forge-oauth-user + Jira GET /rest/api/3/myself.
