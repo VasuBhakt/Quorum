@@ -222,6 +222,161 @@ func (s *MemoryStore) RegisterMessageID(ctx context.Context, installationID, clo
 	return "", true, nil
 }
 
+// GetTaskScoped retrieves a task only if it belongs to scope.
+func (s *MemoryStore) GetTaskScoped(ctx context.Context, scope Scope, taskID string) (*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	task, exists := s.tasks[taskID]
+	if !exists {
+		return nil, ErrNotFound
+	}
+	if !scope.Matches(task.InstallationID, task.CloudID, task.UserAccountID) {
+		return nil, ErrTenantMismatch
+	}
+	tCopy := *task
+	return &tCopy, nil
+}
+
+// UpdateTaskStatusScoped updates a task's status only if it belongs to scope.
+func (s *MemoryStore) UpdateTaskStatusScoped(ctx context.Context, scope Scope, taskID string, state string, msg *a2a.Message) (*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	task, exists := s.tasks[taskID]
+	if !exists {
+		return nil, ErrNotFound
+	}
+	if !scope.Matches(task.InstallationID, task.CloudID, task.UserAccountID) {
+		return nil, ErrTenantMismatch
+	}
+	task.State = state
+	if msg != nil {
+		task.StatusMessage = msg
+	}
+	task.UpdatedAt = time.Now().UTC()
+
+	tCopy := *task
+	return &tCopy, nil
+}
+
+// CancelTaskScoped cancels an active task only if it belongs to scope.
+func (s *MemoryStore) CancelTaskScoped(ctx context.Context, scope Scope, taskID string) (*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	task, exists := s.tasks[taskID]
+	if !exists {
+		return nil, ErrNotFound
+	}
+	if !scope.Matches(task.InstallationID, task.CloudID, task.UserAccountID) {
+		return nil, ErrTenantMismatch
+	}
+	if a2a.IsTerminal(task.State) {
+		return nil, fmt.Errorf("%w: current state is %s", ErrTaskNotCancelable, task.State)
+	}
+	task.State = a2a.TaskStateCanceled
+	task.StatusMessage = a2a.MakeMessage("ROLE_AGENT", "Task was canceled by request.", task.ID, task.ContextID)
+	task.UpdatedAt = time.Now().UTC()
+
+	tCopy := *task
+	return &tCopy, nil
+}
+
+// GetActiveTaskForContextScoped returns the active task for contextID scoped to tenant & user.
+func (s *MemoryStore) GetActiveTaskForContextScoped(ctx context.Context, scope Scope, contextID string) (*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, task := range s.tasks {
+		if task.ContextID == contextID && !a2a.IsTerminal(task.State) &&
+			scope.Matches(task.InstallationID, task.CloudID, task.UserAccountID) {
+			tCopy := *task
+			return &tCopy, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+// GetTasksForContextScoped returns all tasks for contextID owned by scope.
+func (s *MemoryStore) GetTasksForContextScoped(ctx context.Context, scope Scope, contextID string) ([]*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var results []*TaskRecord
+	for _, task := range s.tasks {
+		if task.ContextID == contextID && scope.Matches(task.InstallationID, task.CloudID, task.UserAccountID) {
+			tCopy := *task
+			results = append(results, &tCopy)
+		}
+	}
+	return results, nil
+}
+
+// GetEventsScoped retrieves SSE events for taskID only if the task belongs to scope.
+func (s *MemoryStore) GetEventsScoped(ctx context.Context, scope Scope, taskID string) ([]a2a.StreamResponse, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	task, exists := s.tasks[taskID]
+	if !exists {
+		return nil, ErrNotFound
+	}
+	if !scope.Matches(task.InstallationID, task.CloudID, task.UserAccountID) {
+		return nil, ErrTenantMismatch
+	}
+	history := s.events[taskID]
+	res := make([]a2a.StreamResponse, len(history))
+	for i, r := range history {
+		res[i] = r.Payload
+	}
+	return res, nil
+}
+
+// GetAuditLogScoped retrieves audit entries for taskID owned by scope.
+func (s *MemoryStore) GetAuditLogScoped(ctx context.Context, scope Scope, taskID string) ([]*AuditRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if task, exists := s.tasks[taskID]; exists {
+		if !scope.Matches(task.InstallationID, task.CloudID, task.UserAccountID) {
+			return nil, ErrTenantMismatch
+		}
+	}
+	var results []*AuditRecord
+	for _, entry := range s.audits {
+		if entry.TaskID == taskID {
+			if !scope.Matches(entry.InstallationID, entry.CloudID, entry.UserAccountID) {
+				return nil, ErrTenantMismatch
+			}
+			aCopy := *entry
+			results = append(results, &aCopy)
+		}
+	}
+	return results, nil
+}
+
 // UpsertInstallation persists or reactivates a site installation. If the same cloudId
 // previously had another active installationId, that prior record is marked inactive (ADR-014).
 func (s *MemoryStore) UpsertInstallation(ctx context.Context, inst *InstallationRecord) error {

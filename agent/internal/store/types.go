@@ -30,6 +30,27 @@ var (
 	ErrTenantMismatch = errors.New("tenant or user ownership mismatch")
 )
 
+// Scope identifies the authenticated tenant installation, Jira cloud site,
+// and user account for repository-level isolation (P1-10).
+type Scope struct {
+	InstallationID string
+	CloudID        string
+	UserAccountID  string
+}
+
+// IsValid returns true only when all three isolation dimensions are non-empty.
+func (s Scope) IsValid() bool {
+	return s.InstallationID != "" && s.CloudID != "" && s.UserAccountID != ""
+}
+
+// Matches returns true when s is valid and matches all three record ownership fields.
+func (s Scope) Matches(installationID, cloudID, userAccountID string) bool {
+	return s.IsValid() &&
+		s.InstallationID == installationID &&
+		s.CloudID == cloudID &&
+		s.UserAccountID == userAccountID
+}
+
 // TaskRecord represents the persisted state of an A2A task with tenancy and ownership metadata.
 type TaskRecord struct {
 	ID             string                 `json:"id"`

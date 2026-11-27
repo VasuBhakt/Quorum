@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -533,6 +534,192 @@ func (s *SQLiteStore) RegisterMessageID(ctx context.Context, installationID, clo
 		return "", false, err
 	}
 	return existingTaskID, false, nil
+}
+
+// GetTaskScoped retrieves a task from SQLite only if it belongs to scope.
+func (s *SQLiteStore) GetTaskScoped(ctx context.Context, scope Scope, taskID string) (*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	rec, err := s.GetTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if !scope.Matches(rec.InstallationID, rec.CloudID, rec.UserAccountID) {
+		return nil, ErrTenantMismatch
+	}
+	return rec, nil
+}
+
+// UpdateTaskStatusScoped updates a task's status in SQLite only if it belongs to scope.
+func (s *SQLiteStore) UpdateTaskStatusScoped(ctx context.Context, scope Scope, taskID string, state string, msg *a2a.Message) (*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	existing, err := s.GetTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if !scope.Matches(existing.InstallationID, existing.CloudID, existing.UserAccountID) {
+		return nil, ErrTenantMismatch
+	}
+
+	now := time.Now().UTC()
+	var statusMsgJSON *string
+	if msg != nil {
+		b, _ := json.Marshal(msg)
+		str := string(b)
+		statusMsgJSON = &str
+	}
+
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE tasks
+		SET state = ?, status_message = COALESCE(?, status_message), updated_at = ?
+		WHERE id = ? AND installation_id = ? AND cloud_id = ? AND user_account_id = ?`,
+		state, statusMsgJSON, now.Format(time.RFC3339Nano),
+		taskID, scope.InstallationID, scope.CloudID, scope.UserAccountID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if rows, err := res.RowsAffected(); err != nil || rows == 0 {
+		return nil, ErrTenantMismatch
+	}
+	return s.GetTaskScoped(ctx, scope, taskID)
+}
+
+// CancelTaskScoped cancels an active task in SQLite only if it belongs to scope.
+func (s *SQLiteStore) CancelTaskScoped(ctx context.Context, scope Scope, taskID string) (*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	task, err := s.GetTaskScoped(ctx, scope, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if a2a.IsTerminal(task.State) {
+		return nil, fmt.Errorf("%w: current state is %s", ErrTaskNotCancelable, task.State)
+	}
+	cancelMsg := a2a.MakeMessage("ROLE_AGENT", "Task was canceled by request.", task.ID, task.ContextID)
+	return s.UpdateTaskStatusScoped(ctx, scope, taskID, a2a.TaskStateCanceled, cancelMsg)
+}
+
+// GetActiveTaskForContextScoped returns the active task for contextID owned by scope.
+func (s *SQLiteStore) GetActiveTaskForContextScoped(ctx context.Context, scope Scope, contextID string) (*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	query := `
+	SELECT id, context_id, installation_id, cloud_id, user_account_id,
+	       state, status_message, artifacts, metadata, created_at, updated_at
+	FROM tasks
+	WHERE context_id = ?
+	  AND installation_id = ? AND cloud_id = ? AND user_account_id = ?
+	  AND state NOT IN (?, ?, ?, ?)
+	LIMIT 1;`
+
+	var r TaskRecord
+	var statusMsgJSON, artifactsJSON, metadataJSON, createdAtStr, updatedAtStr sql.NullString
+
+	err := s.db.QueryRowContext(ctx, query, contextID,
+		scope.InstallationID, scope.CloudID, scope.UserAccountID,
+		a2a.TaskStateCompleted, a2a.TaskStateFailed, a2a.TaskStateCanceled, a2a.TaskStateRejected,
+	).Scan(
+		&r.ID, &r.ContextID, &r.InstallationID, &r.CloudID, &r.UserAccountID,
+		&r.State, &statusMsgJSON, &artifactsJSON, &metadataJSON, &createdAtStr, &updatedAtStr,
+	)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if statusMsgJSON.Valid && statusMsgJSON.String != "" {
+		var msg a2a.Message
+		_ = json.Unmarshal([]byte(statusMsgJSON.String), &msg)
+		r.StatusMessage = &msg
+	}
+	if artifactsJSON.Valid && artifactsJSON.String != "" {
+		_ = json.Unmarshal([]byte(artifactsJSON.String), &r.Artifacts)
+	}
+	if metadataJSON.Valid && metadataJSON.String != "" {
+		_ = json.Unmarshal([]byte(metadataJSON.String), &r.Metadata)
+	}
+	if createdAtStr.Valid {
+		r.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAtStr.String)
+	}
+	if updatedAtStr.Valid {
+		r.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAtStr.String)
+	}
+	return &r, nil
+}
+
+// GetTasksForContextScoped returns all tasks for contextID owned by scope.
+func (s *SQLiteStore) GetTasksForContextScoped(ctx context.Context, scope Scope, contextID string) ([]*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	all, err := s.GetTasksForContext(ctx, contextID)
+	if err != nil {
+		return nil, err
+	}
+	var filtered []*TaskRecord
+	for _, t := range all {
+		if scope.Matches(t.InstallationID, t.CloudID, t.UserAccountID) {
+			filtered = append(filtered, t)
+		}
+	}
+	return filtered, nil
+}
+
+// GetEventsScoped retrieves SSE events for taskID only if taskID belongs to scope.
+func (s *SQLiteStore) GetEventsScoped(ctx context.Context, scope Scope, taskID string) ([]a2a.StreamResponse, error) {
+	if _, err := s.GetTaskScoped(ctx, scope, taskID); err != nil {
+		return nil, err
+	}
+	return s.GetEvents(ctx, taskID)
+}
+
+// GetAuditLogScoped retrieves audit entries for taskID owned by scope.
+func (s *SQLiteStore) GetAuditLogScoped(ctx context.Context, scope Scope, taskID string) ([]*AuditRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	if _, err := s.GetTaskScoped(ctx, scope, taskID); err != nil && !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	query := `
+	SELECT id, installation_id, cloud_id, user_account_id, context_id,
+	       task_id, event_type, actor_id, details, created_at
+	FROM audit_logs
+	WHERE task_id = ? AND installation_id = ? AND cloud_id = ? AND user_account_id = ?
+	ORDER BY created_at ASC;`
+
+	rows, err := s.db.QueryContext(ctx, query, taskID, scope.InstallationID, scope.CloudID, scope.UserAccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []*AuditRecord
+	for rows.Next() {
+		var a AuditRecord
+		var detailsJSON, createdAtStr sql.NullString
+		if err := rows.Scan(
+			&a.ID, &a.InstallationID, &a.CloudID, &a.UserAccountID, &a.ContextID,
+			&a.TaskID, &a.EventType, &a.ActorID, &detailsJSON, &createdAtStr,
+		); err != nil {
+			return nil, err
+		}
+		if detailsJSON.Valid && detailsJSON.String != "" {
+			_ = json.Unmarshal([]byte(detailsJSON.String), &a.Details)
+		}
+		if createdAtStr.Valid {
+			a.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAtStr.String)
+		}
+		results = append(results, &a)
+	}
+	return results, rows.Err()
 }
 
 // UpsertInstallation persists or reactivates a site installation in SQLite.

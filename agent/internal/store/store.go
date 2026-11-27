@@ -37,6 +37,15 @@ type Store interface {
 	GetTaskByMessageID(ctx context.Context, installationID, cloudID, userAccountID, messageID string) (string, error)
 	RegisterMessageID(ctx context.Context, installationID, cloudID, userAccountID, messageID, taskID string) (string, bool, error)
 
+	// Tenant- & user-scoped operations (P1-10)
+	GetTaskScoped(ctx context.Context, scope Scope, taskID string) (*TaskRecord, error)
+	UpdateTaskStatusScoped(ctx context.Context, scope Scope, taskID string, state string, msg *a2a.Message) (*TaskRecord, error)
+	CancelTaskScoped(ctx context.Context, scope Scope, taskID string) (*TaskRecord, error)
+	GetActiveTaskForContextScoped(ctx context.Context, scope Scope, contextID string) (*TaskRecord, error)
+	GetTasksForContextScoped(ctx context.Context, scope Scope, contextID string) ([]*TaskRecord, error)
+	GetEventsScoped(ctx context.Context, scope Scope, taskID string) ([]a2a.StreamResponse, error)
+	GetAuditLogScoped(ctx context.Context, scope Scope, taskID string) ([]*AuditRecord, error)
+
 	// Tenant installation lifecycle (P1-09)
 	UpsertInstallation(ctx context.Context, inst *InstallationRecord) error
 	GetInstallation(ctx context.Context, installationID string) (*InstallationRecord, error)

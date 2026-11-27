@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -418,5 +419,89 @@ func runStoreTestSuite(t *testing.T, ctx context.Context, s store.Store) {
 	instBAfter, _ := s.GetInstallation(ctx, "inst-b")
 	if instBAfter.Active {
 		t.Error("expected inst-b to be inactive after MarkUninstalled")
+	}
+
+	// 9. P1-10 Tenancy & privacy scoping at the repository boundary
+	aliceScope := store.Scope{InstallationID: "inst-1", CloudID: "cloud-1", UserAccountID: "acct-alice"}
+	bobSameSite := store.Scope{InstallationID: "inst-1", CloudID: "cloud-1", UserAccountID: "acct-bob"}
+	otherTenant := store.Scope{InstallationID: "inst-2", CloudID: "cloud-2", UserAccountID: "acct-alice"}
+	emptyScope := store.Scope{InstallationID: "inst-1", CloudID: "cloud-1"} // missing user
+
+	aliceTask := &store.TaskRecord{
+		ID:             "task-scoped-alice",
+		ContextID:      "ctx-scoped-alice",
+		InstallationID: aliceScope.InstallationID,
+		CloudID:        aliceScope.CloudID,
+		UserAccountID:  aliceScope.UserAccountID,
+		State:          a2a.TaskStateWorking,
+		Artifacts: []a2a.Artifact{
+			{ArtifactID: "ev-1", Name: "Evidence", Parts: []a2a.Part{{Text: "Secret findings"}}},
+		},
+	}
+	if err := s.SaveTask(ctx, aliceTask); err != nil {
+		t.Fatalf("SaveTask aliceTask failed: %v", err)
+	}
+	_, _ = s.AppendEvent(ctx, aliceTask.ID, a2a.StreamResponse{Task: aliceTask.ToA2ATask()})
+	_ = s.AppendAudit(ctx, &store.AuditRecord{
+		ID:             "audit-scoped-alice",
+		InstallationID: aliceScope.InstallationID,
+		CloudID:        aliceScope.CloudID,
+		UserAccountID:  aliceScope.UserAccountID,
+		ContextID:      aliceTask.ContextID,
+		TaskID:         aliceTask.ID,
+		EventType:      "EVIDENCE_RECORDED",
+		ActorID:        aliceScope.UserAccountID,
+	})
+
+	// Owner succeeds
+	gotScoped, err := s.GetTaskScoped(ctx, aliceScope, aliceTask.ID)
+	if err != nil || len(gotScoped.Artifacts) != 1 {
+		t.Fatalf("expected Alice to read her scoped task+evidence, got %+v (err=%v)", gotScoped, err)
+	}
+	if evs, err := s.GetEventsScoped(ctx, aliceScope, aliceTask.ID); err != nil || len(evs) != 1 {
+		t.Fatalf("expected Alice to read her scoped events, got %d (err=%v)", len(evs), err)
+	}
+	if auds, err := s.GetAuditLogScoped(ctx, aliceScope, aliceTask.ID); err != nil || len(auds) != 1 {
+		t.Fatalf("expected Alice to read her scoped audit log, got %d (err=%v)", len(auds), err)
+	}
+
+	// Bob (same site), Other Tenant, and incomplete Scope must all fail closed on reads and mutations
+	for _, bad := range []struct {
+		name  string
+		scope store.Scope
+	}{
+		{"bob_same_site", bobSameSite},
+		{"other_tenant", otherTenant},
+		{"incomplete_scope", emptyScope},
+	} {
+		if _, err := s.GetTaskScoped(ctx, bad.scope, aliceTask.ID); !errors.Is(err, store.ErrTenantMismatch) {
+			t.Errorf("%s GetTaskScoped expected ErrTenantMismatch, got %v", bad.name, err)
+		}
+		if _, err := s.GetEventsScoped(ctx, bad.scope, aliceTask.ID); !errors.Is(err, store.ErrTenantMismatch) {
+			t.Errorf("%s GetEventsScoped expected ErrTenantMismatch, got %v", bad.name, err)
+		}
+		if _, err := s.GetAuditLogScoped(ctx, bad.scope, aliceTask.ID); !errors.Is(err, store.ErrTenantMismatch) {
+			t.Errorf("%s GetAuditLogScoped expected ErrTenantMismatch, got %v", bad.name, err)
+		}
+		if _, err := s.UpdateTaskStatusScoped(ctx, bad.scope, aliceTask.ID, a2a.TaskStateFailed, nil); !errors.Is(err, store.ErrTenantMismatch) {
+			t.Errorf("%s UpdateTaskStatusScoped expected ErrTenantMismatch, got %v", bad.name, err)
+		}
+		if _, err := s.CancelTaskScoped(ctx, bad.scope, aliceTask.ID); !errors.Is(err, store.ErrTenantMismatch) {
+			t.Errorf("%s CancelTaskScoped expected ErrTenantMismatch, got %v", bad.name, err)
+		}
+		if bad.scope.IsValid() {
+			if _, err := s.GetActiveTaskForContextScoped(ctx, bad.scope, aliceTask.ContextID); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("%s GetActiveTaskForContextScoped expected ErrNotFound, got %v", bad.name, err)
+			}
+			if list, err := s.GetTasksForContextScoped(ctx, bad.scope, aliceTask.ContextID); err != nil || len(list) != 0 {
+				t.Errorf("%s GetTasksForContextScoped expected 0 tasks, got %d (err=%v)", bad.name, len(list), err)
+			}
+		}
+	}
+
+	// Confirm Alice's task was never mutated by Bob / Tenant B
+	stillWorking, _ := s.GetTaskScoped(ctx, aliceScope, aliceTask.ID)
+	if stillWorking.State != a2a.TaskStateWorking {
+		t.Fatalf("expected Alice's task to remain WORKING, got %s", stillWorking.State)
 	}
 }
