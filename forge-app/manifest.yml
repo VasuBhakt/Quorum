@@ -16,6 +16,19 @@ modules:
           jsonRpcTransport:
             endpoint: a2a-json-rpc
             streaming: true
+  jira:adminPage:
+    - key: quorum-admin-page
+      title: Quorum
+      resource: admin-ui
+  trigger:
+    - key: quorum-installed-trigger
+      events:
+        - avi:forge:installed:app
+      endpoint: app-installed
+    - key: quorum-uninstalled-trigger
+      events:
+        - avi:forge:uninstalled:app
+      endpoint: app-uninstalled
   endpoint:
     - key: a2a-json-rpc
       remote: quorum-remote
@@ -24,6 +37,14 @@ modules:
       auth:
         appUserToken:
           enabled: true
+    - key: app-installed
+      remote: quorum-remote
+      route:
+        path: /lifecycle/installed
+    - key: app-uninstalled
+      remote: quorum-remote
+      route:
+        path: /lifecycle/uninstalled
 remotes:
   - key: quorum-remote
     baseUrl: https://quorum-agent.onrender.com
@@ -40,3 +61,5 @@ permissions:
 resources:
   - key: agent-resources
     path: resources
+  - key: admin-ui
+    path: resources/admin
