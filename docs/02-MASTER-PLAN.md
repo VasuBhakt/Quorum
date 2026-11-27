@@ -70,7 +70,7 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
   Done when: missing, tampered, expired, wrong-issuer, wrong-audience and wrong-app tokens are rejected; identity mismatch and cross-user access tests fail closed.
 - [x] **P1-07 Idempotency**
   Done when: replaying the same message id returns the existing task and dispatches nothing new.
-- [ ] **P1-08 Forge app v0**
+- [x] **P1-08 Forge app v0**
   Do: manifest following the docs example (rovo:agentConnector with agent2Agent 1.0 and streaming, endpoints, remote with appUserToken, installed trigger, scopes, admin page); connection test.
   Done when: assigning an incident issue starts a real task and shows streamed status from the Go service, installed from the link on a second site by a non-contributor.
 - [ ] **P1-09 Installation trigger and auto-provisioning**
