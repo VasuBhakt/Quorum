@@ -76,7 +76,7 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
 - [x] **P1-09 Installation trigger and auto-provisioning**
   Do: JWKS-verify the installed webhook; store cloudId and installationId; auto-provision so judges need no mapping step; handle uninstall and reinstall.
   Done when: installing on a fresh site and invoking the agent immediately works.
-- [ ] **P1-10 Tenancy and privacy scoping**
+- [x] **P1-10 Tenancy and privacy scoping**
   Do: scope every stored record and read by installationId, cloudId, authenticated user, context and task. Verify ownership for GetTask, SubscribeToTask, CancelTask and approval.
   Done when: tests prove user B / tenant B cannot read or mutate user A's task, evidence, approval or audit record.
 - [ ] **G1 check** `[HUMAN]`: all P1 tasks done, STATUS updated.
