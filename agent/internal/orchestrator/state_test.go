@@ -180,4 +180,24 @@ func TestStateMachine_TransitionAndAudit(t *testing.T) {
 	if !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("expected store.ErrNotFound for missing task, got: %v", err)
 	}
+
+	// 5. TransitionScoped rejects cross-user / cross-tenant transitions without mutating state
+	otherTask := &store.TaskRecord{
+		ID:             "task-sm-scoped",
+		ContextID:      "ctx-sm-scoped",
+		InstallationID: "inst-1",
+		CloudID:        "cloud-1",
+		UserAccountID:  "user-alice",
+		State:          a2a.TaskStateSubmitted,
+	}
+	_ = memStore.SaveTask(ctx, otherTask)
+
+	bobScope := store.Scope{InstallationID: "inst-1", CloudID: "cloud-1", UserAccountID: "user-bob"}
+	if _, err := sm.TransitionScoped(ctx, bobScope, otherTask.ID, a2a.TaskStateWorking, "user-bob", nil, nil); !errors.Is(err, store.ErrTenantMismatch) {
+		t.Fatalf("expected ErrTenantMismatch for Bob transitioning Alice's task, got: %v", err)
+	}
+	aliceScope := store.Scope{InstallationID: "inst-1", CloudID: "cloud-1", UserAccountID: "user-alice"}
+	if updated, err := sm.TransitionScoped(ctx, aliceScope, otherTask.ID, a2a.TaskStateWorking, "user-alice", nil, nil); err != nil || updated.State != a2a.TaskStateWorking {
+		t.Fatalf("expected Alice scoped transition to succeed, got %+v (err=%v)", updated, err)
+	}
 }

@@ -109,6 +109,25 @@ func NewStateMachine(s store.Store) *StateMachine {
 	return &StateMachine{store: s}
 }
 
+// TransitionScoped enforces both tenant/user ownership and state transition validity.
+func (sm *StateMachine) TransitionScoped(
+	ctx context.Context,
+	scope store.Scope,
+	taskID string,
+	targetState string,
+	actorID string,
+	msg *a2a.Message,
+	details map[string]interface{},
+) (*store.TaskRecord, error) {
+	if sm.store == nil {
+		return nil, errors.New("state machine store is nil")
+	}
+	if _, err := sm.store.GetTaskScoped(ctx, scope, taskID); err != nil {
+		return nil, err
+	}
+	return sm.Transition(ctx, taskID, targetState, actorID, msg, details)
+}
+
 // Transition validates a state change for taskID, updates the task in the store,
 // and appends a STATE_TRANSITION audit record scoped to the task's tenant and owner.
 // Invalid transitions are rejected without modifying stored state or appending an audit entry.
