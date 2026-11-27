@@ -67,7 +67,8 @@ func main() {
 		_, _ = w.Write([]byte(`{"status":"ok","service":"quorum-agent","version":"1.0.0"}`))
 	})
 
-	// A2A 1.0 JSON-RPC 2.0 endpoint (guarded by fail-closed FIT + /myself + rate limit + body cap)
+	// A2A 1.0 JSON-RPC 2.0 endpoint (guarded by fail-closed FIT + auto-provisioning + /myself + rate limit + body cap)
+	installAdapter := store.NewInstallationAdapter(underlyingStore)
 	rateLimiter := auth.NewRateLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst)
 	secMiddleware := auth.NewSecurityMiddleware(
 		fitValidator,
@@ -77,27 +78,13 @@ func main() {
 			MaxRequestBodyBytes: cfg.MaxRequestBodyBytes,
 			SkipFITVerification: cfg.SkipFITVerification,
 		},
-	)
+	).WithInstallationStore(installAdapter)
 	mux.Handle("POST /a2a/json-rpc", secMiddleware.Wrap(a2aHandler))
 
-	// Forge app lifecycle triggers (FIT-verified; P1-09 adds durable installation persistence)
-	handleLifecycle := func(event string) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			verifiedFIT, err := fitValidator.Validate(r.Context(), r.Header.Get("Authorization"))
-			if err != nil {
-				log.Printf("[LIFECYCLE REJECT] %s FIT verification failed: %v", event, err)
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
-				return
-			}
-			log.Printf("[LIFECYCLE] event=%s cloudId=%s installationId=%s env=%s",
-				event, verifiedFIT.CloudID, verifiedFIT.InstallationID, verifiedFIT.EnvironmentType)
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"status":"ok"}`))
-		}
-	}
-	mux.HandleFunc("POST /lifecycle/installed", handleLifecycle("installed"))
-	mux.HandleFunc("POST /lifecycle/uninstalled", handleLifecycle("uninstalled"))
+	// Forge app lifecycle triggers (JWKS-verified + persisted to SQLite/Memory for auto-provisioning)
+	lifecycleHandler := auth.NewLifecycleHandler(fitValidator, installAdapter)
+	mux.HandleFunc("POST /lifecycle/installed", lifecycleHandler.HandleInstalled)
+	mux.HandleFunc("POST /lifecycle/uninstalled", lifecycleHandler.HandleUninstalled)
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
