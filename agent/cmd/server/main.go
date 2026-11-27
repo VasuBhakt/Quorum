@@ -80,6 +80,25 @@ func main() {
 	)
 	mux.Handle("POST /a2a/json-rpc", secMiddleware.Wrap(a2aHandler))
 
+	// Forge app lifecycle triggers (FIT-verified; P1-09 adds durable installation persistence)
+	handleLifecycle := func(event string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			verifiedFIT, err := fitValidator.Validate(r.Context(), r.Header.Get("Authorization"))
+			if err != nil {
+				log.Printf("[LIFECYCLE REJECT] %s FIT verification failed: %v", event, err)
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+			log.Printf("[LIFECYCLE] event=%s cloudId=%s installationId=%s env=%s",
+				event, verifiedFIT.CloudID, verifiedFIT.InstallationID, verifiedFIT.EnvironmentType)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+		}
+	}
+	mux.HandleFunc("POST /lifecycle/installed", handleLifecycle("installed"))
+	mux.HandleFunc("POST /lifecycle/uninstalled", handleLifecycle("uninstalled"))
+
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
 		Handler:      mux,
