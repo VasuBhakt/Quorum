@@ -73,7 +73,7 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
 - [x] **P1-08 Forge app v0**
   Do: manifest following the docs example (rovo:agentConnector with agent2Agent 1.0 and streaming, endpoints, remote with appUserToken, installed trigger, scopes, admin page); connection test.
   Done when: assigning an incident issue starts a real task and shows streamed status from the Go service, installed from the link on a second site by a non-contributor.
-- [ ] **P1-09 Installation trigger and auto-provisioning**
+- [x] **P1-09 Installation trigger and auto-provisioning**
   Do: JWKS-verify the installed webhook; store cloudId and installationId; auto-provision so judges need no mapping step; handle uninstall and reinstall.
   Done when: installing on a fresh site and invoking the agent immediately works.
 - [ ] **P1-10 Tenancy and privacy scoping**
