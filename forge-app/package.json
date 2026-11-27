@@ -4,7 +4,14 @@
   "description": "Quorum Incident Response - Forge Agent Connector",
   "private": true,
   "scripts": {
+    "build:admin": "esbuild src/admin.js --bundle --minify --outfile=resources/admin/bundle.js",
     "deploy": "forge deploy",
     "install": "forge install"
+  },
+  "dependencies": {
+    "@forge/bridge": "^7.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }
