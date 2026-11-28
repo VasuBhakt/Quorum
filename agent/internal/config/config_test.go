@@ -64,6 +64,12 @@ func TestConfig_Defaults(t *testing.T) {
 	if cfg.MaxConcurrentSpecialists != 3 {
 		t.Errorf("expected default MaxConcurrentSpecialists 3, got %d", cfg.MaxConcurrentSpecialists)
 	}
+	if cfg.TelemetryMinPreSamples != 5 || cfg.TelemetryMinPostSamples != 5 {
+		t.Errorf("unexpected telemetry sample defaults: pre=%d post=%d", cfg.TelemetryMinPreSamples, cfg.TelemetryMinPostSamples)
+	}
+	if cfg.TelemetryMinErrorDelta != 0.02 || cfg.TelemetryMinSustainedPoints != 3 {
+		t.Errorf("unexpected telemetry threshold defaults: delta=%f sustained=%d", cfg.TelemetryMinErrorDelta, cfg.TelemetryMinSustainedPoints)
+	}
 }
 
 func TestConfig_Overrides(t *testing.T) {

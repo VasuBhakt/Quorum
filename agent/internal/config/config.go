@@ -60,27 +60,51 @@ type Config struct {
 
 	// MaxConcurrentSpecialists bounds how many specialists may run in parallel per task.
 	MaxConcurrentSpecialists int
+
+	// TelemetryMinPreSamples is the minimum pre-deployment metric rows required for baseline analysis.
+	TelemetryMinPreSamples int
+
+	// TelemetryMinPostSamples is the minimum post-deployment metric rows required for comparison.
+	TelemetryMinPostSamples int
+
+	// TelemetryMinErrorDelta is the minimum absolute error_rate increase (0..1) considered material.
+	TelemetryMinErrorDelta float64
+
+	// TelemetryMinSustainedPoints is the number of consecutive elevated rows required to confirm onset.
+	TelemetryMinSustainedPoints int
+
+	// TelemetryPreWindow is the lookback window before deployed_at.
+	TelemetryPreWindow time.Duration
+
+	// TelemetryPostWindow is the lookahead window after deployed_at.
+	TelemetryPostWindow time.Duration
 }
 
 // Load reads configuration from environment variables, falling back to sensible defaults.
 // It returns an error if any required variable has an invalid format.
 func Load() (*Config, error) {
 	cfg := &Config{
-		Port:                     getEnv("PORT", "3000"),
-		ForgeAppID:               getEnv("FORGE_APP_ID", "ari:cloud:ecosystem::app/021e1d66-e13e-4268-b459-94af2a451069"),
-		JWKSURL:                  getEnv("FORGE_JWKS_URL", "https://forge.cdn.prod.atlassian-dev.net/.well-known/jwks.json"),
-		JWKSCacheTTL:             getDurationEnv("FORGE_JWKS_CACHE_TTL", 1*time.Hour),
-		HTTPClientTimeout:        getDurationEnv("HTTP_CLIENT_TIMEOUT", 10*time.Second),
-		SkipFITVerification:      getBoolEnv("SKIP_FIT_VERIFICATION", false),
-		DatabasePath:             getEnv("DATABASE_PATH", ""),
-		SSEKeepaliveInterval:     getDurationEnv("SSE_KEEPALIVE_INTERVAL", 15*time.Second),
-		SSESubscriberBufferSize:  getIntEnv("SSE_SUBSCRIBER_BUFFER_SIZE", 64),
-		MaxRequestBodyBytes:      getInt64Env("MAX_REQUEST_BODY_BYTES", 1048576),
-		MaxAttachmentBytes:       getInt64Env("MAX_ATTACHMENT_BYTES", 5242880),
-		RateLimitRPS:             getFloatEnv("RATE_LIMIT_RPS", 10.0),
-		RateLimitBurst:           getIntEnv("RATE_LIMIT_BURST", 20),
-		SpecialistTimeout:        getDurationEnv("SPECIALIST_TIMEOUT", 10*time.Second),
-		MaxConcurrentSpecialists: getIntEnv("MAX_CONCURRENT_SPECIALISTS", 3),
+		Port:                        getEnv("PORT", "3000"),
+		ForgeAppID:                  getEnv("FORGE_APP_ID", "ari:cloud:ecosystem::app/021e1d66-e13e-4268-b459-94af2a451069"),
+		JWKSURL:                     getEnv("FORGE_JWKS_URL", "https://forge.cdn.prod.atlassian-dev.net/.well-known/jwks.json"),
+		JWKSCacheTTL:                getDurationEnv("FORGE_JWKS_CACHE_TTL", 1*time.Hour),
+		HTTPClientTimeout:           getDurationEnv("HTTP_CLIENT_TIMEOUT", 10*time.Second),
+		SkipFITVerification:         getBoolEnv("SKIP_FIT_VERIFICATION", false),
+		DatabasePath:                getEnv("DATABASE_PATH", ""),
+		SSEKeepaliveInterval:        getDurationEnv("SSE_KEEPALIVE_INTERVAL", 15*time.Second),
+		SSESubscriberBufferSize:     getIntEnv("SSE_SUBSCRIBER_BUFFER_SIZE", 64),
+		MaxRequestBodyBytes:         getInt64Env("MAX_REQUEST_BODY_BYTES", 1048576),
+		MaxAttachmentBytes:          getInt64Env("MAX_ATTACHMENT_BYTES", 5242880),
+		RateLimitRPS:                getFloatEnv("RATE_LIMIT_RPS", 10.0),
+		RateLimitBurst:              getIntEnv("RATE_LIMIT_BURST", 20),
+		SpecialistTimeout:           getDurationEnv("SPECIALIST_TIMEOUT", 10*time.Second),
+		MaxConcurrentSpecialists:    getIntEnv("MAX_CONCURRENT_SPECIALISTS", 3),
+		TelemetryMinPreSamples:      getIntEnv("TELEMETRY_MIN_PRE_SAMPLES", 5),
+		TelemetryMinPostSamples:     getIntEnv("TELEMETRY_MIN_POST_SAMPLES", 5),
+		TelemetryMinErrorDelta:      getFloatEnv("TELEMETRY_MIN_ERROR_DELTA", 0.02),
+		TelemetryMinSustainedPoints: getIntEnv("TELEMETRY_MIN_SUSTAINED_POINTS", 3),
+		TelemetryPreWindow:          getDurationEnv("TELEMETRY_PRE_WINDOW", 60*time.Minute),
+		TelemetryPostWindow:         getDurationEnv("TELEMETRY_POST_WINDOW", 60*time.Minute),
 	}
 
 	if cfg.Port == "" {
