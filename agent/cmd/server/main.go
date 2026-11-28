@@ -67,26 +67,38 @@ func main() {
 		MaxConcurrent:        cfg.MaxConcurrentSpecialists,
 	})
 	specs := []specialists.Specialist{
-		specialists.NewTelemetrySpecialist(specialists.TelemetryConfig{
-			MinPreSamples:      cfg.TelemetryMinPreSamples,
-			MinPostSamples:     cfg.TelemetryMinPostSamples,
-			MinErrorRateDelta:  cfg.TelemetryMinErrorDelta,
-			MinSustainedPoints: cfg.TelemetryMinSustainedPoints,
-			PreWindow:          cfg.TelemetryPreWindow,
-			PostWindow:         cfg.TelemetryPostWindow,
-		}),
-		specialists.NewLogsSpecialist(specialists.LogsConfig{
-			MinPostErrors:           cfg.LogsMinPostErrors,
-			MinSignatureCount:       cfg.LogsMinSignatureCount,
-			MinShare:                cfg.LogsMinShare,
-			MaxMalformedLineSamples: cfg.LogsMaxMalformedLineSamples,
-			MaxMalformedRate:        cfg.LogsMaxMalformedRate,
-		}),
-		specialists.NewRunbookSpecialist(specialists.RunbookConfig{
-			BlockingChecks: cfg.RunbookBlockingChecks,
-			AdvisoryChecks: cfg.RunbookAdvisoryChecks,
-			AllowedActions: cfg.RunbookAllowedActions,
-		}),
+		specialists.WrapWithFault(
+			specialists.NewTelemetrySpecialist(specialists.TelemetryConfig{
+				MinPreSamples:      cfg.TelemetryMinPreSamples,
+				MinPostSamples:     cfg.TelemetryMinPostSamples,
+				MinErrorRateDelta:  cfg.TelemetryMinErrorDelta,
+				MinSustainedPoints: cfg.TelemetryMinSustainedPoints,
+				PreWindow:          cfg.TelemetryPreWindow,
+				PostWindow:         cfg.TelemetryPostWindow,
+			}),
+			specialists.FaultMode(cfg.FaultInjectTelemetry),
+			cfg.FaultInjectSlowDelay,
+		),
+		specialists.WrapWithFault(
+			specialists.NewLogsSpecialist(specialists.LogsConfig{
+				MinPostErrors:           cfg.LogsMinPostErrors,
+				MinSignatureCount:       cfg.LogsMinSignatureCount,
+				MinShare:                cfg.LogsMinShare,
+				MaxMalformedLineSamples: cfg.LogsMaxMalformedLineSamples,
+				MaxMalformedRate:        cfg.LogsMaxMalformedRate,
+			}),
+			specialists.FaultMode(cfg.FaultInjectLogs),
+			cfg.FaultInjectSlowDelay,
+		),
+		specialists.WrapWithFault(
+			specialists.NewRunbookSpecialist(specialists.RunbookConfig{
+				BlockingChecks: cfg.RunbookBlockingChecks,
+				AdvisoryChecks: cfg.RunbookAdvisoryChecks,
+				AllowedActions: cfg.RunbookAllowedActions,
+			}),
+			specialists.FaultMode(cfg.FaultInjectRunbook),
+			cfg.FaultInjectSlowDelay,
+		),
 	}
 	runner := orchestrator.NewInvestigationRunner(taskStore, supervisor, specs, jiraAdapter, nil)
 	a2aHandler.SetStreamRunner(runner.Run)
