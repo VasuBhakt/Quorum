@@ -90,7 +90,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
   Done when: the same specialist code runs against real and fixture adapters.
 - [x] **P2-03 Evidence schema and validator**
   Done when: findings without source, locator, timestamp or specialist identity are rejected in tests.
-- [ ] **P2-04 Telemetry specialist** (metrics CSV)
+- [x] **P2-04 Telemetry specialist** (metrics CSV)
   Done when: detects onset and magnitude of change around the deployment time on the fixture and on a second, different CSV supplied by the human.
 - [ ] **P2-05 Log specialist** (logs JSONL)
   Done when: clusters errors into signatures, identifies new post-deploy signatures and their share, handles malformed lines with a typed input error.
