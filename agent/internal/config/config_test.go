@@ -82,6 +82,13 @@ func TestConfig_Defaults(t *testing.T) {
 	if len(cfg.RunbookAllowedActions) != 2 {
 		t.Errorf("unexpected RunbookAllowedActions default: %+v", cfg.RunbookAllowedActions)
 	}
+	if cfg.FaultInjectTelemetry != "" || cfg.FaultInjectLogs != "" || cfg.FaultInjectRunbook != "" {
+		t.Errorf("expected all fault injection modes off by default, got telemetry=%q logs=%q runbook=%q",
+			cfg.FaultInjectTelemetry, cfg.FaultInjectLogs, cfg.FaultInjectRunbook)
+	}
+	if cfg.FaultInjectSlowDelay != 2*time.Second {
+		t.Errorf("expected default FaultInjectSlowDelay 2s, got %v", cfg.FaultInjectSlowDelay)
+	}
 }
 
 func TestConfig_Overrides(t *testing.T) {

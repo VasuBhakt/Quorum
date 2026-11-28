@@ -103,6 +103,21 @@ type Config struct {
 
 	// RunbookAllowedActions lists the remediation action names permitted in simulation mode.
 	RunbookAllowedActions []string
+
+	// FaultInjectTelemetry configures optional fault injection ("", "none", "hang", "crash", "slow")
+	// for the Telemetry specialist. Strictly off by default.
+	FaultInjectTelemetry string
+
+	// FaultInjectLogs configures optional fault injection ("", "none", "hang", "crash", "slow")
+	// for the Logs specialist. Strictly off by default.
+	FaultInjectLogs string
+
+	// FaultInjectRunbook configures optional fault injection ("", "none", "hang", "crash", "slow")
+	// for the Runbook specialist. Strictly off by default.
+	FaultInjectRunbook string
+
+	// FaultInjectSlowDelay controls the artificial delay when a specialist fault mode is "slow".
+	FaultInjectSlowDelay time.Duration
 }
 
 // Load reads configuration from environment variables, falling back to sensible defaults.
@@ -138,6 +153,10 @@ func Load() (*Config, error) {
 		RunbookBlockingChecks:       getCSVEnv("RUNBOOK_BLOCKING_CHECKS", "db-compatibility-check"),
 		RunbookAdvisoryChecks:       getCSVEnv("RUNBOOK_ADVISORY_CHECKS", "notify-db-owner-notice"),
 		RunbookAllowedActions:       getCSVEnv("RUNBOOK_ALLOWED_ACTIONS", "rollback,mitigation"),
+		FaultInjectTelemetry:        strings.ToLower(strings.TrimSpace(getEnv("FAULT_INJECT_TELEMETRY", ""))),
+		FaultInjectLogs:             strings.ToLower(strings.TrimSpace(getEnv("FAULT_INJECT_LOGS", ""))),
+		FaultInjectRunbook:          strings.ToLower(strings.TrimSpace(getEnv("FAULT_INJECT_RUNBOOK", ""))),
+		FaultInjectSlowDelay:        getDurationEnv("FAULT_INJECT_SLOW_DELAY", 2*time.Second),
 	}
 
 	if cfg.Port == "" {
@@ -145,6 +164,15 @@ func Load() (*Config, error) {
 	}
 	if cfg.ForgeAppID == "" {
 		return nil, fmt.Errorf("FORGE_APP_ID cannot be empty")
+	}
+	for envName, mode := range map[string]string{
+		"FAULT_INJECT_TELEMETRY": cfg.FaultInjectTelemetry,
+		"FAULT_INJECT_LOGS":      cfg.FaultInjectLogs,
+		"FAULT_INJECT_RUNBOOK":   cfg.FaultInjectRunbook,
+	} {
+		if !isValidFaultMode(mode) {
+			return nil, fmt.Errorf("invalid %s=%q: must be empty, none, hang, crash, or slow", envName, mode)
+		}
 	}
 
 	return cfg, nil
@@ -238,4 +266,13 @@ func getCSVEnv(key, fallback string) []string {
 		}
 	}
 	return out
+}
+
+func isValidFaultMode(mode string) bool {
+	switch mode {
+	case "", "none", "hang", "crash", "slow":
+		return true
+	default:
+		return false
+	}
 }
