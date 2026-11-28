@@ -1,10 +1,10 @@
 # STATUS — current project state
 
-**Last updated:** 2026-11-19  
-**Current phase:** Phase 0 — platform spike  
-**Next milestone:** G0 technical checkpoint on 20 Nov; final go/no-go after hosting / site checks by 22 Nov  
+**Last updated:** 2026-11-28  
+**Current phase:** Phase 2 — specialists and evidence  
+**Next milestone:** Gate G2 (two specialists concurrent with isolated failure) & Gate G3 (three specialists on real inputs)  
 **Fallback active:** No  
-**Implementation status:** No app implementation, deploy or test pass is asserted by this documentation revision.
+**Implementation status:** Phase 1 complete and Gate G1 passed; Phase 2 deterministic specialists in progress.
 
 > Update this file after every implementation task. The plan is not evidence of completion.
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | G0 technical | 20 Nov 2026 | PASSED | S1, S2, S3, S7 verified live on `one-atlas-rixp.atlassian.net` (see task log) |
 | G0 final / hosting | 21 Nov 2026 | PASSED | Deployed 24/7 to Render (https://quorum-agent.onrender.com); zero spend confirmed; documented in docs/spike-report.md |
-| G1 | 24 Nov 2026 | Pending | |
+| G1 | 24 Nov 2026 | PASSED | All P1-01..P1-10 tests green (`go test -count=1 ./...`), Forge v5.3.0 live on `one-atlas-rixp.atlassian.net`, Render backend healthy |
 | G2 | 27 Nov 2026 | Pending | |
 | G3 | 30 Nov 2026 | Pending | |
 | G4 | 7 Dec 2026 | Pending | |
@@ -26,6 +26,7 @@
 
 | Date | Task ID | Result | Evidence / command | Notes |
 |---|---|---|---|---|
+| 2026-11-28 | P2-01 | Specialist interface & bounded panic-isolated supervisor | `go test -count=1 ./...` & `go vet ./...` passing | Created `agent/internal/specialists/types.go` and `agent/internal/orchestrator/supervisor.go` enforcing `SPECIALIST_TIMEOUT`, `MAX_CONCURRENT_SPECIALISTS`, `recover()` panic boundaries, partial result retention, and health states (`SUCCEEDED`, `FAILED`, `TIMED_OUT`, `PANICKED`). Gate G1 marked PASSED. |
 | 2026-11-27 | P1-10 | Repository-level tenancy & privacy scoping | `go test -count=1 ./...` & `go vet ./...` passing | Added `store.Scope` (`InstallationID`, `CloudID`, `UserAccountID`) and scoped read/mutation methods (`GetTaskScoped`, `UpdateTaskStatusScoped`, `CancelTaskScoped`, `GetActiveTaskForContextScoped`, `GetTasksForContextScoped`, `GetEventsScoped`, `GetAuditLogScoped`) to `MemoryStore` and `SQLiteStore`, plus `StateMachine.TransitionScoped`. Verified User B / Tenant B fail closed on tasks, events, evidence, and audit logs. |
 | 2026-11-27 | P1-09 | Installation lifecycle triggers & auto-provisioning | `go test -count=1 ./...` & `go vet ./...` passing | Added `installations` table/store in `MemoryStore` & `SQLiteStore`, `auth.LifecycleHandler` (`/lifecycle/installed`, `/lifecycle/uninstalled`), reinstall deactivation per `ADR-014`, and zero-config auto-provisioning + uninstalled-site rejection in `SecurityMiddleware`. |
 | 2026-11-27 | P1-08 | Forge app v0 manifest, admin page & lifecycle triggers | `forge lint` (0 errors, 0 warnings, 1 major-version approval notice) & `go test -count=1 ./...` | Added `jira:adminPage` (`forge-app/resources/admin/index.html`), `installed`/`uninstalled` triggers & endpoints in `forge-app/manifest.yml`, and FIT-verified `/lifecycle/*` handlers in `main.go`. Human `forge deploy` / `forge install --upgrade` can run after P1-09. |

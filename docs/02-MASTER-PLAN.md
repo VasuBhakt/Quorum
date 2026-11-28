@@ -79,11 +79,11 @@ Goal: prove the risky platform pieces before building anything else. Do not buil
 - [x] **P1-10 Tenancy and privacy scoping**
   Do: scope every stored record and read by installationId, cloudId, authenticated user, context and task. Verify ownership for GetTask, SubscribeToTask, CancelTask and approval.
   Done when: tests prove user B / tenant B cannot read or mutate user A's task, evidence, approval or audit record.
-- [ ] **G1 check** `[HUMAN]`: all P1 tasks done, STATUS updated.
+- [x] **G1 check** `[HUMAN]`: all P1 tasks done, STATUS updated.
 
 ## Phase 2: Specialists and evidence (Wed 25 to Mon 30 Nov), gates G2 (27 Nov), G3 (30 Nov)
 Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
-- [ ] **P2-01 Specialist interface and supervisor**
+- [x] **P2-01 Specialist interface and supervisor**
   Done when: supervisor enforces per-specialist timeout, panic recovery, bounded concurrency, partial results, health state; tests simulate each failure.
 - [ ] **P2-02 Input adapters**
   Do: Jira adapter (payload fields, then REST with the invoking user's token for attachments, comments and links); optional Confluence adapter; fixture adapters implementing the same interfaces for tests and the default demo. A permission failure becomes a typed "permission denied" finding, never a fallback to the system token.
