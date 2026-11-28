@@ -100,7 +100,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
   Done when: each specialist's start, partial result and completion appear in the stream.
 - [x] **P2-08 Fault injection**
   Done when: per-specialist hang, crash and slow modes can be toggled by config and are covered by tests; off by default.
-- [ ] **P2-09 Concurrency and partial-failure tests**
+- [x] **P2-09 Concurrency and partial-failure tests**
   Done when: tests prove two specialists run concurrently, a failed specialist yields a partial result, and runs are deterministic on fixed input.
 - [ ] **G2 check (27 Nov)** two specialists concurrent with isolated failure. **G3 check (30 Nov)** three specialists on real inputs.
 
