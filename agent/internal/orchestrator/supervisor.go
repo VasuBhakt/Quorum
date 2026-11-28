@@ -19,6 +19,29 @@ import (
 	"quorum/agent/internal/specialists"
 )
 
+// ProgressStage identifies lifecycle milestones emitted for each specialist during a supervised run.
+type ProgressStage string
+
+const (
+	StageStarted   ProgressStage = "started"
+	StagePartial   ProgressStage = "partial"
+	StageCompleted ProgressStage = "completed"
+)
+
+// ProgressEvent reports a single specialist's start, partial findings, or completion to streaming observers.
+type ProgressEvent struct {
+	TaskID       string
+	SpecialistID string
+	Role         specialists.Role
+	Stage        ProgressStage
+	Result       *specialists.Result
+	Timestamp    time.Time
+}
+
+// ProgressCallback receives real-time specialist lifecycle events from RunWithProgress.
+// Implementations must be safe for concurrent invocation across specialist goroutines.
+type ProgressCallback func(ProgressEvent)
+
 // SupervisorConfig controls bounded parallelism and per-specialist deadlines.
 type SupervisorConfig struct {
 	PerSpecialistTimeout time.Duration
@@ -59,6 +82,18 @@ func (s *Supervisor) Run(
 	input specialists.Input,
 	specs []specialists.Specialist,
 ) SupervisorReport {
+	return s.RunWithProgress(ctx, input, specs, nil)
+}
+
+// RunWithProgress dispatches all specialists in parallel (up to MaxConcurrent),
+// emitting StageStarted, StagePartial (when findings/unknowns exist), and StageCompleted
+// progress events to onProgress as each specialist executes.
+func (s *Supervisor) RunWithProgress(
+	ctx context.Context,
+	input specialists.Input,
+	specs []specialists.Specialist,
+	onProgress ProgressCallback,
+) SupervisorReport {
 	startAll := time.Now()
 	n := len(specs)
 	ordered := make([]specialists.Result, n)
@@ -85,17 +120,62 @@ func (s *Supervisor) Run(
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
 			case <-ctx.Done():
-				ordered[idx] = specialists.Result{
+				res := specialists.Result{
 					SpecialistID: sp.ID(),
 					Role:         sp.Role(),
 					Health:       specialists.HealthTimedOut,
 					Error:        ctx.Err().Error(),
 					Unknowns:     []string{fmt.Sprintf("%s did not start before context canceled", sp.ID())},
 				}
+				ordered[idx] = res
+				if onProgress != nil {
+					onProgress(ProgressEvent{
+						TaskID:       input.TaskID,
+						SpecialistID: sp.ID(),
+						Role:         sp.Role(),
+						Stage:        StageCompleted,
+						Result:       &res,
+						Timestamp:    time.Now().UTC(),
+					})
+				}
 				return
 			}
 
-			ordered[idx] = s.runOne(ctx, input, sp)
+			if onProgress != nil {
+				onProgress(ProgressEvent{
+					TaskID:       input.TaskID,
+					SpecialistID: sp.ID(),
+					Role:         sp.Role(),
+					Stage:        StageStarted,
+					Timestamp:    time.Now().UTC(),
+				})
+			}
+
+			res := s.runOne(ctx, input, sp)
+			ordered[idx] = res
+
+			if onProgress != nil {
+				if res.Health == specialists.HealthSucceeded && (len(res.Findings) > 0 || len(res.Unknowns) > 0) {
+					resCopy := res
+					onProgress(ProgressEvent{
+						TaskID:       input.TaskID,
+						SpecialistID: sp.ID(),
+						Role:         sp.Role(),
+						Stage:        StagePartial,
+						Result:       &resCopy,
+						Timestamp:    time.Now().UTC(),
+					})
+				}
+				resCopy := res
+				onProgress(ProgressEvent{
+					TaskID:       input.TaskID,
+					SpecialistID: sp.ID(),
+					Role:         sp.Role(),
+					Stage:        StageCompleted,
+					Result:       &resCopy,
+					Timestamp:    time.Now().UTC(),
+				})
+			}
 		}(i, spec)
 	}
 

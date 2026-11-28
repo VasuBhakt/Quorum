@@ -16,6 +16,9 @@ import (
 	"quorum/agent/internal/a2a"
 	"quorum/agent/internal/auth"
 	"quorum/agent/internal/config"
+	"quorum/agent/internal/inputs"
+	"quorum/agent/internal/orchestrator"
+	"quorum/agent/internal/specialists"
 	"quorum/agent/internal/store"
 )
 
@@ -56,6 +59,37 @@ func main() {
 		KeepaliveInterval:    cfg.SSEKeepaliveInterval,
 		SubscriberBufferSize: cfg.SSESubscriberBufferSize,
 	})
+
+	// 5b. Wire supervised deterministic specialists + Jira input adapter to A2A SSE runner
+	jiraAdapter := inputs.NewJiraAdapter(cfg.HTTPClientTimeout, cfg.MaxAttachmentBytes)
+	supervisor := orchestrator.NewSupervisor(orchestrator.SupervisorConfig{
+		PerSpecialistTimeout: cfg.SpecialistTimeout,
+		MaxConcurrent:        cfg.MaxConcurrentSpecialists,
+	})
+	specs := []specialists.Specialist{
+		specialists.NewTelemetrySpecialist(specialists.TelemetryConfig{
+			MinPreSamples:      cfg.TelemetryMinPreSamples,
+			MinPostSamples:     cfg.TelemetryMinPostSamples,
+			MinErrorRateDelta:  cfg.TelemetryMinErrorDelta,
+			MinSustainedPoints: cfg.TelemetryMinSustainedPoints,
+			PreWindow:          cfg.TelemetryPreWindow,
+			PostWindow:         cfg.TelemetryPostWindow,
+		}),
+		specialists.NewLogsSpecialist(specialists.LogsConfig{
+			MinPostErrors:           cfg.LogsMinPostErrors,
+			MinSignatureCount:       cfg.LogsMinSignatureCount,
+			MinShare:                cfg.LogsMinShare,
+			MaxMalformedLineSamples: cfg.LogsMaxMalformedLineSamples,
+			MaxMalformedRate:        cfg.LogsMaxMalformedRate,
+		}),
+		specialists.NewRunbookSpecialist(specialists.RunbookConfig{
+			BlockingChecks: cfg.RunbookBlockingChecks,
+			AdvisoryChecks: cfg.RunbookAdvisoryChecks,
+			AllowedActions: cfg.RunbookAllowedActions,
+		}),
+	}
+	runner := orchestrator.NewInvestigationRunner(taskStore, supervisor, specs, jiraAdapter, nil)
+	a2aHandler.SetStreamRunner(runner.Run)
 
 	// 6. Setup HTTP Router
 	mux := http.NewServeMux()
