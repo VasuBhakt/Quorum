@@ -78,6 +78,21 @@ type Config struct {
 
 	// TelemetryPostWindow is the lookahead window after deployed_at.
 	TelemetryPostWindow time.Duration
+
+	// LogsMinPostErrors is the minimum post-deployment error log count required for diagnosis.
+	LogsMinPostErrors int
+
+	// LogsMinSignatureCount is the minimum occurrences of a new post-deploy signature.
+	LogsMinSignatureCount int
+
+	// LogsMinShare is the minimum fraction (0..1) of post-deploy errors a new signature must represent.
+	LogsMinShare float64
+
+	// LogsMaxMalformedLineSamples caps how many malformed line numbers are reported.
+	LogsMaxMalformedLineSamples int
+
+	// LogsMaxMalformedRate is the maximum tolerated fraction of malformed JSONL lines before flagging an input error.
+	LogsMaxMalformedRate float64
 }
 
 // Load reads configuration from environment variables, falling back to sensible defaults.
@@ -105,6 +120,11 @@ func Load() (*Config, error) {
 		TelemetryMinSustainedPoints: getIntEnv("TELEMETRY_MIN_SUSTAINED_POINTS", 3),
 		TelemetryPreWindow:          getDurationEnv("TELEMETRY_PRE_WINDOW", 60*time.Minute),
 		TelemetryPostWindow:         getDurationEnv("TELEMETRY_POST_WINDOW", 60*time.Minute),
+		LogsMinPostErrors:           getIntEnv("LOGS_MIN_POST_ERRORS", 5),
+		LogsMinSignatureCount:       getIntEnv("LOGS_MIN_SIGNATURE_COUNT", 3),
+		LogsMinShare:                getFloatEnv("LOGS_MIN_SHARE", 0.30),
+		LogsMaxMalformedLineSamples: getIntEnv("LOGS_MAX_MALFORMED_LINE_SAMPLES", 5),
+		LogsMaxMalformedRate:        getFloatEnv("LOGS_MAX_MALFORMED_RATE", 0.25),
 	}
 
 	if cfg.Port == "" {

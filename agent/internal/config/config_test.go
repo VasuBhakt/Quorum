@@ -70,6 +70,9 @@ func TestConfig_Defaults(t *testing.T) {
 	if cfg.TelemetryMinErrorDelta != 0.02 || cfg.TelemetryMinSustainedPoints != 3 {
 		t.Errorf("unexpected telemetry threshold defaults: delta=%f sustained=%d", cfg.TelemetryMinErrorDelta, cfg.TelemetryMinSustainedPoints)
 	}
+	if cfg.LogsMinPostErrors != 5 || cfg.LogsMinSignatureCount != 3 || cfg.LogsMinShare != 0.30 {
+		t.Errorf("unexpected log threshold defaults: %+v", cfg)
+	}
 }
 
 func TestConfig_Overrides(t *testing.T) {
