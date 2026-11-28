@@ -98,7 +98,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
   Done when: extracts procedure steps, preconditions, verification and limitations; reports "no applicable runbook" when absent; never contributes to the cause hypothesis.
 - [x] **P2-07 Progress events to SSE**
   Done when: each specialist's start, partial result and completion appear in the stream.
-- [ ] **P2-08 Fault injection**
+- [x] **P2-08 Fault injection**
   Done when: per-specialist hang, crash and slow modes can be toggled by config and are covered by tests; off by default.
 - [ ] **P2-09 Concurrency and partial-failure tests**
   Done when: tests prove two specialists run concurrently, a failed specialist yields a partial result, and runs are deterministic on fixed input.
