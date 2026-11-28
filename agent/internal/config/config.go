@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -93,6 +94,15 @@ type Config struct {
 
 	// LogsMaxMalformedRate is the maximum tolerated fraction of malformed JSONL lines before flagging an input error.
 	LogsMaxMalformedRate float64
+
+	// RunbookBlockingChecks lists prerequisite check IDs that are authoritative blocking gates.
+	RunbookBlockingChecks []string
+
+	// RunbookAdvisoryChecks lists prerequisite check IDs that are advisory (require acknowledgement when unknown).
+	RunbookAdvisoryChecks []string
+
+	// RunbookAllowedActions lists the remediation action names permitted in simulation mode.
+	RunbookAllowedActions []string
 }
 
 // Load reads configuration from environment variables, falling back to sensible defaults.
@@ -125,6 +135,9 @@ func Load() (*Config, error) {
 		LogsMinShare:                getFloatEnv("LOGS_MIN_SHARE", 0.30),
 		LogsMaxMalformedLineSamples: getIntEnv("LOGS_MAX_MALFORMED_LINE_SAMPLES", 5),
 		LogsMaxMalformedRate:        getFloatEnv("LOGS_MAX_MALFORMED_RATE", 0.25),
+		RunbookBlockingChecks:       getCSVEnv("RUNBOOK_BLOCKING_CHECKS", "db-compatibility-check"),
+		RunbookAdvisoryChecks:       getCSVEnv("RUNBOOK_ADVISORY_CHECKS", "notify-db-owner-notice"),
+		RunbookAllowedActions:       getCSVEnv("RUNBOOK_ALLOWED_ACTIONS", "rollback,mitigation"),
 	}
 
 	if cfg.Port == "" {
@@ -208,4 +221,21 @@ func getFloatEnv(key string, fallback float64) float64 {
 		return fallback
 	}
 	return f
+}
+
+// getCSVEnv parses a comma-separated environment variable into trimmed non-empty strings.
+func getCSVEnv(key, fallback string) []string {
+	raw := os.Getenv(key)
+	if strings.TrimSpace(raw) == "" {
+		raw = fallback
+	}
+	parts := strings.Split(raw, ",")
+	var out []string
+	for _, p := range parts {
+		trimmed := strings.TrimSpace(p)
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }

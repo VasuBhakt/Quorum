@@ -73,6 +73,15 @@ func TestConfig_Defaults(t *testing.T) {
 	if cfg.LogsMinPostErrors != 5 || cfg.LogsMinSignatureCount != 3 || cfg.LogsMinShare != 0.30 {
 		t.Errorf("unexpected log threshold defaults: %+v", cfg)
 	}
+	if len(cfg.RunbookBlockingChecks) != 1 || cfg.RunbookBlockingChecks[0] != "db-compatibility-check" {
+		t.Errorf("unexpected RunbookBlockingChecks default: %+v", cfg.RunbookBlockingChecks)
+	}
+	if len(cfg.RunbookAdvisoryChecks) != 1 || cfg.RunbookAdvisoryChecks[0] != "notify-db-owner-notice" {
+		t.Errorf("unexpected RunbookAdvisoryChecks default: %+v", cfg.RunbookAdvisoryChecks)
+	}
+	if len(cfg.RunbookAllowedActions) != 2 {
+		t.Errorf("unexpected RunbookAllowedActions default: %+v", cfg.RunbookAllowedActions)
+	}
 }
 
 func TestConfig_Overrides(t *testing.T) {
