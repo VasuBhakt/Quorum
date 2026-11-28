@@ -58,6 +58,12 @@ func TestConfig_Defaults(t *testing.T) {
 	if cfg.RateLimitBurst != 20 {
 		t.Errorf("expected default RateLimitBurst 20, got %d", cfg.RateLimitBurst)
 	}
+	if cfg.SpecialistTimeout != 10*time.Second {
+		t.Errorf("expected default SpecialistTimeout 10s, got %v", cfg.SpecialistTimeout)
+	}
+	if cfg.MaxConcurrentSpecialists != 3 {
+		t.Errorf("expected default MaxConcurrentSpecialists 3, got %d", cfg.MaxConcurrentSpecialists)
+	}
 }
 
 func TestConfig_Overrides(t *testing.T) {
