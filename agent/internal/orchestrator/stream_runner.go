@@ -3,7 +3,8 @@
 //
 // This file (stream_runner.go) connects the A2A SSE transport (a2a.Handler) to Quorum's
 // InputProvider (JiraAdapter / FixtureAdapter) and supervised deterministic specialists,
-// streaming each specialist's start, partial findings, and completion events live over SSE.
+// streaming each specialist's start, partial findings, completion events, and typed
+// access issues (e.g. Jira 403 permission_denied) live over SSE.
 package orchestrator
 
 import (
@@ -19,7 +20,7 @@ import (
 	"quorum/agent/internal/specialists"
 )
 
-var reJiraIssueKey = regexp.MustCompile(`\b([A-Z][A-Z0-9]+-\d+)\b`)
+var reJiraIssueKey = regexp.MustCompile(`\b([A-Z][A-Z0-9_]*-\d+)\b`)
 
 // InvestigationRunner executes a supervised specialist investigation for an A2A task
 // and emits live progress updates and diagnostic artifacts over the SSE stream.
@@ -79,6 +80,34 @@ func (r *InvestigationRunner) Run(
 	// Resolve incident inputs via JiraAdapter (user-scoped OAuth) or fallback provider.
 	bundle := r.fetchInputs(ctx, taskID, contextID, params, publish)
 	specInput := bundle.ToSpecialistInput(taskID, contextID)
+
+	// Surface typed input retrieval / permission failures immediately over SSE (Rule 9).
+	if len(bundle.AccessIssues) > 0 {
+		var lines []string
+		for _, iss := range bundle.AccessIssues {
+			lines = append(lines, fmt.Sprintf("[%s] %s (%s): %s", iss.Type, iss.Source, iss.Locator, iss.Message))
+		}
+		accessMsg := a2a.MakeMessage(
+			"ROLE_AGENT",
+			fmt.Sprintf("Typed input access findings (%d): %s", len(bundle.AccessIssues), strings.Join(lines, "; ")),
+			taskID,
+			contextID,
+		)
+		accessMsg.Metadata = map[string]interface{}{
+			"accessIssuesCount": len(bundle.AccessIssues),
+		}
+		_, _ = r.store.UpdateStatus(taskID, a2a.TaskStateWorking, accessMsg)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    taskID,
+				ContextID: contextID,
+				Status: a2a.TaskStatus{
+					State:   a2a.TaskStateWorking,
+					Message: accessMsg,
+				},
+			},
+		})
+	}
 
 	// Serialize progress SSE emission across concurrent specialist goroutines.
 	var mu sync.Mutex
@@ -160,7 +189,7 @@ func (r *InvestigationRunner) fetchInputs(
 	params a2a.InboundMessageParams,
 	publish func(a2a.StreamResponse),
 ) *inputs.InputBundle {
-	issueKey := extractIssueKey(params)
+	issueKey := r.resolveAndPersistIssueKey(taskID, contextID, params)
 	caller, hasCaller := auth.CallerFromContext(ctx)
 	oauthToken := auth.UserOAuthTokenFromContext(ctx)
 
@@ -202,6 +231,34 @@ func (r *InvestigationRunner) fetchInputs(
 		}
 	}
 	return bundle
+}
+
+// resolveAndPersistIssueKey extracts the Jira issue key from the inbound message or recalls
+// the previously bound issueKey from earlier tasks in the same conversation context.
+func (r *InvestigationRunner) resolveAndPersistIssueKey(taskID, contextID string, params a2a.InboundMessageParams) string {
+	issueKey := extractIssueKey(params)
+	if issueKey == "" && contextID != "" {
+		for _, t := range r.store.GetTasksForContext(contextID) {
+			if t.Metadata != nil {
+				if k, ok := t.Metadata["issueKey"].(string); ok && strings.TrimSpace(k) != "" {
+					issueKey = strings.TrimSpace(k)
+					break
+				}
+			}
+		}
+	}
+	if issueKey != "" {
+		if t, found := r.store.GetTask(taskID); found {
+			if t.Metadata == nil {
+				t.Metadata = make(map[string]interface{})
+			}
+			if existing, _ := t.Metadata["issueKey"].(string); existing != issueKey {
+				t.Metadata["issueKey"] = issueKey
+				r.store.SaveTask(t)
+			}
+		}
+	}
+	return issueKey
 }
 
 func extractIssueKey(params a2a.InboundMessageParams) string {
@@ -252,12 +309,27 @@ func formatProgressMessage(ev ProgressEvent) string {
 func formatSupervisorSummary(bundle *inputs.InputBundle, report SupervisorReport) string {
 	var b strings.Builder
 	b.WriteString("## Quorum Specialist Investigation\n\n")
+	if bundle.IssueKey != "" {
+		b.WriteString(fmt.Sprintf("- **Issue:** `%s`\n", bundle.IssueKey))
+	}
 	if bundle.Service != "" {
 		b.WriteString(fmt.Sprintf("- **Service:** `%s`\n", bundle.Service))
 	}
 	if bundle.Deployment != "" {
 		b.WriteString(fmt.Sprintf("- **Deployment:** `%s`\n", bundle.Deployment))
 	}
+
+	if len(bundle.AccessIssues) > 0 || len(bundle.Unknowns) > 0 {
+		b.WriteString("\n### Input Retrieval & Context Findings\n")
+		for _, iss := range bundle.AccessIssues {
+			b.WriteString(fmt.Sprintf("\n- **%s** (`%s` @ `%s`): %s", iss.Type, iss.Source, iss.Locator, iss.Message))
+		}
+		for _, u := range bundle.Unknowns {
+			b.WriteString(fmt.Sprintf("\n- **Context unknown:** %s", u))
+		}
+		b.WriteString("\n")
+	}
+
 	b.WriteString("\n| Specialist | Role | Health | Findings | Unknowns |\n|---|---|---|---|---|\n")
 	for _, r := range report.OrderedResults {
 		b.WriteString(fmt.Sprintf("| `%s` | `%s` | `%s` | %d | %d |\n",

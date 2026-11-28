@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "id": "db-compatibility-check",
+      "classification": "blocking",
+      "status": "satisfied",
+      "evidence": {
+        "source": "checks.json",
+        "locator": "checks[0]",
+        "observedAt": "2026-12-01T09:20:00Z",
+        "basis": "Sample environment compatibility report matches rollback target release-2.8.0"
+      }
+    },
+    {
+      "id": "notify-db-owner-notice",
+      "classification": "advisory",
+      "status": "unknown",
+      "evidence": null
+    }
+  ]
+}

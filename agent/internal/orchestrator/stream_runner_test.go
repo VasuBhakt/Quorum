@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -22,7 +23,11 @@ type stubInputProvider struct {
 }
 
 func (s *stubInputProvider) Fetch(_ context.Context, req inputs.IssueRequest) (*inputs.InputBundle, error) {
-	return s.bundle, nil
+	cp := *s.bundle
+	if req.IssueKey != "" {
+		cp.IssueKey = req.IssueKey
+	}
+	return &cp, nil
 }
 
 type progressMockSpecialist struct {
@@ -159,6 +164,126 @@ func TestInvestigationRunner_StreamsSpecialistProgressToSSE(t *testing.T) {
 	for _, sub := range requiredSubstrings {
 		if !strings.Contains(body, sub) {
 			t.Errorf("SSE stream missing expected substring %q\nStream body:\n%s", sub, body)
+		}
+	}
+}
+
+func TestInvestigationRunner_SurfacesAccessIssuesAndRemembersContextIssueKey(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	sup := orchestrator.NewSupervisor(orchestrator.SupervisorConfig{
+		PerSpecialistTimeout: 2 * time.Second,
+		MaxConcurrent:        3,
+	})
+	specs := []specialists.Specialist{
+		specialists.NewTelemetrySpecialist(specialists.DefaultTelemetryConfig()),
+		specialists.NewLogsSpecialist(specialists.DefaultLogsConfig()),
+		specialists.NewRunbookSpecialist(specialists.DefaultRunbookConfig()),
+	}
+
+	provider := &stubInputProvider{
+		bundle: &inputs.InputBundle{
+			Attachments: map[string][]byte{},
+			AccessIssues: []inputs.AccessIssue{
+				{
+					Type:    inputs.AccessPermissionDenied,
+					Source:  "jira:attachment",
+					Locator: "logs.jsonl",
+					Message: "permission denied reading attachment (HTTP 403)",
+				},
+			},
+			Unknowns: []string{"deployment version missing"},
+		},
+	}
+
+	runner := orchestrator.NewInvestigationRunner(store, sup, specs, nil, provider)
+	handler.SetStreamRunner(runner.Run)
+
+	// 1. Initial message mentions CX-77
+	req1, _ := json.Marshal(map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      "req-follow-1",
+		"method":  "SendStreamingMessage",
+		"params": map[string]interface{}{
+			"message": map[string]interface{}{
+				"messageId": "msg-follow-1",
+				"contextId": "ctx-remember-1",
+				"role":      "ROLE_USER",
+				"parts":     []map[string]string{{"text": "@Quorum check CX-77"}},
+			},
+		},
+	})
+	rec1 := httptest.NewRecorder()
+	handler.ServeHTTP(rec1, httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewReader(req1)))
+
+	body1 := rec1.Body.String()
+	for _, want := range []string{"permission_denied", "logs.jsonl", "deployment version missing", "CX-77"} {
+		if !strings.Contains(body1, want) {
+			t.Errorf("initial stream missing %q\n%s", want, body1)
+		}
+	}
+
+	// 2. Follow-up message in same contextId omits CX-77; runner should recall it from context
+	req2, _ := json.Marshal(map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      "req-follow-2",
+		"method":  "SendStreamingMessage",
+		"params": map[string]interface{}{
+			"message": map[string]interface{}{
+				"messageId": "msg-follow-2",
+				"contextId": "ctx-remember-1",
+				"role":      "ROLE_USER",
+				"parts":     []map[string]string{{"text": "check again please"}},
+			},
+		},
+	})
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewReader(req2)))
+
+	if !strings.Contains(rec2.Body.String(), "CX-77") {
+		t.Errorf("expected follow-up task in ctx-remember-1 to recall issueKey CX-77; got:\n%s", rec2.Body.String())
+	}
+}
+
+func TestInvestigationRunner_OnDiskDefaultFixture(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	sup := orchestrator.NewSupervisor(orchestrator.SupervisorConfig{
+		PerSpecialistTimeout: 2 * time.Second,
+		MaxConcurrent:        3,
+	})
+	specs := []specialists.Specialist{
+		specialists.NewTelemetrySpecialist(specialists.DefaultTelemetryConfig()),
+		specialists.NewLogsSpecialist(specialists.DefaultLogsConfig()),
+		specialists.NewRunbookSpecialist(specialists.DefaultRunbookConfig()),
+	}
+
+	fixtureDir := filepath.Join("..", "..", "..", "fixtures", "default")
+	provider := inputs.NewFixtureAdapter(fixtureDir, 5*1024*1024)
+	runner := orchestrator.NewInvestigationRunner(store, sup, specs, nil, provider)
+	handler.SetStreamRunner(runner.Run)
+
+	reqBytes, _ := json.Marshal(map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      "req-fixture-1",
+		"method":  "SendStreamingMessage",
+		"params": map[string]interface{}{
+			"message": map[string]interface{}{
+				"messageId": "msg-fixture-1",
+				"role":      "ROLE_USER",
+				"parts":     []map[string]string{{"text": "Investigate INC-1 using default fixture"}},
+			},
+		},
+	})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewReader(reqBytes)))
+
+	body := rec.Body.String()
+	for _, want := range []string{"checkout-api", "release-2.8.1", "supported", "runbook.md", "Runbook assessment", a2a.TaskStateCompleted} {
+		if !strings.Contains(body, want) {
+			t.Errorf("default fixture SSE stream missing %q\n%s", want, body)
 		}
 	}
 }
