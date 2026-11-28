@@ -88,7 +88,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
 - [x] **P2-02 Input adapters**
   Do: Jira adapter (payload fields, then REST with the invoking user's token for attachments, comments and links); optional Confluence adapter; fixture adapters implementing the same interfaces for tests and the default demo. A permission failure becomes a typed "permission denied" finding, never a fallback to the system token.
   Done when: the same specialist code runs against real and fixture adapters.
-- [ ] **P2-03 Evidence schema and validator**
+- [x] **P2-03 Evidence schema and validator**
   Done when: findings without source, locator, timestamp or specialist identity are rejected in tests.
 - [ ] **P2-04 Telemetry specialist** (metrics CSV)
   Done when: detects onset and magnitude of change around the deployment time on the fixture and on a second, different CSV supplied by the human.
