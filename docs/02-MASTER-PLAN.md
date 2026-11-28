@@ -96,7 +96,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
   Done when: clusters errors into signatures, identifies new post-deploy signatures and their share, handles malformed lines with a typed input error.
 - [x] **P2-06 Runbook assessor** (attached `runbook.md` by default; Confluence page optional)
   Done when: extracts procedure steps, preconditions, verification and limitations; reports "no applicable runbook" when absent; never contributes to the cause hypothesis.
-- [ ] **P2-07 Progress events to SSE**
+- [x] **P2-07 Progress events to SSE**
   Done when: each specialist's start, partial result and completion appear in the stream.
 - [ ] **P2-08 Fault injection**
   Done when: per-specialist hang, crash and slow modes can be toggled by config and are covered by tests; off by default.
