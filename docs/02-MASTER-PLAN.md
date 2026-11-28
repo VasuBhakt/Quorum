@@ -92,7 +92,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
   Done when: findings without source, locator, timestamp or specialist identity are rejected in tests.
 - [x] **P2-04 Telemetry specialist** (metrics CSV)
   Done when: detects onset and magnitude of change around the deployment time on the fixture and on a second, different CSV supplied by the human.
-- [ ] **P2-05 Log specialist** (logs JSONL)
+- [x] **P2-05 Log specialist** (logs JSONL)
   Done when: clusters errors into signatures, identifies new post-deploy signatures and their share, handles malformed lines with a typed input error.
 - [ ] **P2-06 Runbook assessor** (attached `runbook.md` by default; Confluence page optional)
   Done when: extracts procedure steps, preconditions, verification and limitations; reports "no applicable runbook" when absent; never contributes to the cause hypothesis.
