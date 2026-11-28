@@ -156,6 +156,9 @@ func (m *SecurityMiddleware) Wrap(next http.Handler) http.Handler {
 			EnvironmentType: verifiedFIT.EnvironmentType,
 		}
 		ctx := WithCaller(r.Context(), caller)
+		if userToken != "" {
+			ctx = WithUserOAuthToken(ctx, userToken)
+		}
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

@@ -278,6 +278,14 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 
 	// 5. Run investigation asynchronously so client disconnects do not abort task work
 	// and SubscribeToTask can reconnect seamlessly without duplicating work.
+	runCtx := context.Background()
+	if caller, ok := auth.CallerFromContext(r.Context()); ok {
+		runCtx = auth.WithCaller(runCtx, caller)
+	}
+	if tok := auth.UserOAuthTokenFromContext(r.Context()); tok != "" {
+		runCtx = auth.WithUserOAuthToken(runCtx, tok)
+	}
+
 	go func() {
 		defer func() {
 			if rec := recover(); rec != nil {
@@ -294,7 +302,7 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 			}
 		}()
 
-		h.runner(context.Background(), taskID, contextID, params, func(res StreamResponse) {
+		h.runner(runCtx, taskID, contextID, params, func(res StreamResponse) {
 			h.broker.Publish(taskID, res)
 		})
 	}()

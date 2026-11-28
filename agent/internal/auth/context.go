@@ -9,6 +9,7 @@ package auth
 import "context"
 
 type callerContextKey struct{}
+type userOAuthTokenKey struct{}
 
 // CallerIdentity holds the verified tenant and authenticated user identity for an
 // inbound request. InstallationID and CloudID come exclusively from verified FIT claims;
@@ -36,4 +37,22 @@ func CallerFromContext(ctx context.Context) (*CallerIdentity, bool) {
 	}
 	caller, ok := ctx.Value(callerContextKey{}).(*CallerIdentity)
 	return caller, ok && caller != nil
+}
+
+// WithUserOAuthToken attaches the invoking user's x-forge-oauth-user token to ctx
+// for downstream user-scoped Jira REST reads. Never log or serialize this value.
+func WithUserOAuthToken(ctx context.Context, token string) context.Context {
+	if token == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, userOAuthTokenKey{}, token)
+}
+
+// UserOAuthTokenFromContext extracts the invoking user's OAuth token from ctx, if present.
+func UserOAuthTokenFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	tok, _ := ctx.Value(userOAuthTokenKey{}).(string)
+	return tok
 }
