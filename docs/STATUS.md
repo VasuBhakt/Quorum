@@ -16,7 +16,7 @@
 | G0 final / hosting | 21 Nov 2026 | PASSED | Deployed 24/7 to Render (https://quorum-agent.onrender.com); zero spend confirmed; documented in docs/spike-report.md |
 | G1 | 24 Nov 2026 | PASSED | All P1-01..P1-10 tests green (`go test -count=1 ./...`), Forge v5.3.0 live on `one-atlas-rixp.atlassian.net`, Render backend healthy |
 | G2 | 3 Dec 2026 | PASSED | `go test -race -count=1 -v ./agent/internal/orchestrator -run "TestP209_TwoSpecialistsRunConcurrently\|TestP209_PartialFailureWithFaultInjection"` passed (`3.856s`) |
-| G3 | 30 Nov 2026 | Pending | |
+| G3 | 3 Dec 2026 | PASSED | Live Jira `CX-15` on `one-atlas-rixp.atlassian.net` with `fixtures/default/` attachments: `telemetry-specialist`, `logs-specialist`, and `runbook-specialist` all returned `SUCCEEDED` attributable findings in Rovo Chat |
 | G4 | 7 Dec 2026 | Pending | |
 | G5 | 10 Dec 2026 | Pending | |
 | Feature freeze | 14 Dec 2026 | Pending | |

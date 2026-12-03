@@ -102,7 +102,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
   Done when: per-specialist hang, crash and slow modes can be toggled by config and are covered by tests; off by default.
 - [x] **P2-09 Concurrency and partial-failure tests**
   Done when: tests prove two specialists run concurrently, a failed specialist yields a partial result, and runs are deterministic on fixed input.
-- [ ] **G2 check (27 Nov)** two specialists concurrent with isolated failure. **G3 check (30 Nov)** three specialists on real inputs.
+- [x] **G2 check (27 Nov)** two specialists concurrent with isolated failure. **G3 check (30 Nov)** three specialists on real inputs.
 
 ## Phase 3: Reasoning, approval, simulation (Tue 1 to Mon 7 Dec), gate G4
 - [ ] **P3-01 Correlation engine rules R1 to R6** (`docs/04`)
