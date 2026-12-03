@@ -89,6 +89,9 @@ func TestConfig_Defaults(t *testing.T) {
 	if cfg.FaultInjectSlowDelay != 2*time.Second {
 		t.Errorf("expected default FaultInjectSlowDelay 2s, got %v", cfg.FaultInjectSlowDelay)
 	}
+	if cfg.CorrelationOnsetTolerance != 10*time.Minute {
+		t.Errorf("expected default CorrelationOnsetTolerance 10m, got %v", cfg.CorrelationOnsetTolerance)
+	}
 }
 
 func TestConfig_Overrides(t *testing.T) {

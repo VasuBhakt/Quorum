@@ -118,6 +118,10 @@ type Config struct {
 
 	// FaultInjectSlowDelay controls the artificial delay when a specialist fault mode is "slow".
 	FaultInjectSlowDelay time.Duration
+
+	// CorrelationOnsetTolerance is the maximum allowed time difference between telemetry onset
+	// and log signature first-seen time under Rule R3.
+	CorrelationOnsetTolerance time.Duration
 }
 
 // Load reads configuration from environment variables, falling back to sensible defaults.
@@ -157,6 +161,7 @@ func Load() (*Config, error) {
 		FaultInjectLogs:             strings.ToLower(strings.TrimSpace(getEnv("FAULT_INJECT_LOGS", ""))),
 		FaultInjectRunbook:          strings.ToLower(strings.TrimSpace(getEnv("FAULT_INJECT_RUNBOOK", ""))),
 		FaultInjectSlowDelay:        getDurationEnv("FAULT_INJECT_SLOW_DELAY", 2*time.Second),
+		CorrelationOnsetTolerance:   getDurationEnv("CORRELATION_ONSET_TOLERANCE", 10*time.Minute),
 	}
 
 	if cfg.Port == "" {
