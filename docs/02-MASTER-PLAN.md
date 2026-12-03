@@ -105,7 +105,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
 - [x] **G2 check (27 Nov)** two specialists concurrent with isolated failure. **G3 check (30 Nov)** three specialists on real inputs.
 
 ## Phase 3: Reasoning, approval, simulation (Tue 1 to Mon 7 Dec), gate G4
-- [ ] **P3-01 Correlation engine rules R1 to R6** (`docs/04`)
+- [x] **P3-01 Correlation engine rules R1 to R6** (`docs/04`)
   Done when: every rule has positive, negative and edge-case tests.
 - [ ] **P3-02 Quorum rule and conflict handling**
   Done when: tests cover supported, plausible, unknown, a diagnostic-specialist failure (support drops to plausible), a deliberate telemetry/logs conflict, and runbook-assessor failure (diagnosis kept, remediation refused).
