@@ -18,6 +18,7 @@ import (
 	"quorum/agent/internal/auth"
 	"quorum/agent/internal/correlation"
 	"quorum/agent/internal/inputs"
+	"quorum/agent/internal/remediation"
 	"quorum/agent/internal/specialists"
 )
 
@@ -155,8 +156,15 @@ func (r *InvestigationRunner) Run(
 	report := r.supervisor.RunWithProgress(ctx, specInput, r.specialists, emitProgress)
 	diag := r.correlationEngine.Correlate(bundle.DeployedAt, report.OrderedResults)
 
-	// Emit diagnostic consensus & specialist summary artifact
-	summaryText := formatSupervisorSummary(bundle, report, diag)
+	rbRes := report.ResultsByID["runbook-specialist"]
+	var rbAssessment specialists.RunbookAssessment
+	if rbRes.Assessment != nil {
+		rbAssessment = *rbRes.Assessment
+	}
+	proposal := remediation.BuildProposal(bundle.Service, bundle.Deployment, diag, rbRes, rbAssessment)
+
+	// Emit diagnostic consensus, remediation proposal status & specialist summary artifact
+	summaryText := formatSupervisorSummary(bundle, report, diag, proposal)
 	publish(a2a.StreamResponse{
 		ArtifactUpdate: &a2a.ArtifactUpdateEvent{
 			TaskID:    taskID,
@@ -165,7 +173,7 @@ func (r *InvestigationRunner) Run(
 			Artifact: &a2a.Artifact{
 				ArtifactID:  "evidence-brief-" + taskID,
 				Name:        "Quorum Specialist Findings Brief",
-				Description: fmt.Sprintf("Deterministic specialist findings and diagnosis (%s) for %s", diag.Support, nonEmptyOr(bundle.IssueKey, "incident")),
+				Description: fmt.Sprintf("Deterministic specialist findings, diagnosis (%s), and proposal (%s) for %s", diag.Support, proposal.Status, nonEmptyOr(bundle.IssueKey, "incident")),
 				Parts: []a2a.Part{
 					{
 						Text:      summaryText,
@@ -175,6 +183,7 @@ func (r *InvestigationRunner) Run(
 						MediaType: "application/json",
 						Data: map[string]interface{}{
 							"diagnosis": diag,
+							"proposal":  proposal,
 						},
 					},
 				},
@@ -324,7 +333,7 @@ func formatProgressMessage(ev ProgressEvent) string {
 	}
 }
 
-func formatSupervisorSummary(bundle *inputs.InputBundle, report SupervisorReport, diag correlation.Diagnosis) string {
+func formatSupervisorSummary(bundle *inputs.InputBundle, report SupervisorReport, diag correlation.Diagnosis, proposal remediation.Proposal) string {
 	var b strings.Builder
 	b.WriteString("## Quorum Diagnostic Brief\n\n")
 	if bundle.IssueKey != "" {
@@ -348,6 +357,18 @@ func formatSupervisorSummary(bundle *inputs.InputBundle, report SupervisorReport
 	}
 	if len(diag.MissingEvidence) > 0 {
 		b.WriteString(fmt.Sprintf("- **Missing Evidence:** %s\n", strings.Join(diag.MissingEvidence, "; ")))
+	}
+
+	b.WriteString(fmt.Sprintf("\n### Remediation Proposal (`%s`)\n", proposal.Status))
+	if proposal.Status == remediation.StatusEligible {
+		b.WriteString(fmt.Sprintf("- **Action:** `%s` (`%s`)\n", proposal.Action, proposal.Environment))
+		b.WriteString(fmt.Sprintf("- **Proposal Hash:** `%s`\n", proposal.ProposalHash))
+		b.WriteString(fmt.Sprintf("- **Expected Effect:** %s\n", proposal.ExpectedEffect))
+		if len(proposal.AdvisoryAckRequired) > 0 {
+			b.WriteString(fmt.Sprintf("- **Advisory Acknowledgement Required:** `%s`\n", strings.Join(proposal.AdvisoryAckRequired, "`, `")))
+		}
+	} else if len(proposal.BlockingReasons) > 0 {
+		b.WriteString(fmt.Sprintf("- **Blocked Reasons:** %s\n", strings.Join(proposal.BlockingReasons, "; ")))
 	}
 
 	if len(bundle.AccessIssues) > 0 || len(bundle.Unknowns) > 0 {
