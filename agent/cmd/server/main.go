@@ -19,6 +19,7 @@ import (
 	"quorum/agent/internal/correlation"
 	"quorum/agent/internal/inputs"
 	"quorum/agent/internal/orchestrator"
+	"quorum/agent/internal/panel"
 	"quorum/agent/internal/remediation"
 	"quorum/agent/internal/specialists"
 	"quorum/agent/internal/store"
@@ -106,10 +107,16 @@ func main() {
 		OnsetTolerance: cfg.CorrelationOnsetTolerance,
 	})
 	approvalStore := remediation.NewApprovalStore(cfg.ApprovalTTL)
+	simExecutor := remediation.NewSimulatedExecutorWithConfig(remediation.ExecutorConfig{
+		DefaultBeforeErrorRate: cfg.SimulatedDefaultBeforeErrorRate,
+		DefaultAfterErrorRate:  cfg.SimulatedDefaultAfterErrorRate,
+		PreviousVersionSuffix:  cfg.SimulatedPreviousVersionSuffix,
+	})
 	auditBridge := &storeAuditBridge{store: underlyingStore}
 	runner := orchestrator.NewInvestigationRunner(taskStore, supervisor, specs, jiraAdapter, nil).
 		WithCorrelationEngine(corrEngine).
 		WithApprovalStore(approvalStore).
+		WithSimulatedExecutor(simExecutor).
 		WithAuditSink(auditBridge)
 	a2aHandler.SetStreamRunner(runner.Run)
 
@@ -136,6 +143,10 @@ func main() {
 		},
 	).WithInstallationStore(installAdapter)
 	mux.Handle("POST /a2a/json-rpc", secMiddleware.Wrap(a2aHandler))
+
+	// Read-only Jira Issue Panel API (protected by identical FIT + /myself security middleware)
+	panelHandler := panel.NewHandler(underlyingStore)
+	mux.Handle("GET /api/panel", secMiddleware.Wrap(panelHandler))
 
 	// Forge app lifecycle triggers (JWKS-verified + persisted to SQLite/Memory for auto-provisioning)
 	lifecycleHandler := auth.NewLifecycleHandler(fitValidator, installAdapter)
