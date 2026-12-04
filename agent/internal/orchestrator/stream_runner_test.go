@@ -294,7 +294,7 @@ func TestInvestigationRunner_OnDiskDefaultFixture(t *testing.T) {
 		"notify-db-owner-notice",
 		"runbook.md",
 		"Runbook assessment",
-		"`\\u003cUUID\\u003e`",
+		"[UUID]",
 		a2a.TaskStateCompleted,
 	} {
 		if !strings.Contains(body, want) {

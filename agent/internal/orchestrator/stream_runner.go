@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"quorum/agent/internal/a2a"
 	"quorum/agent/internal/auth"
@@ -91,6 +92,24 @@ func (r *InvestigationRunner) WithAuditSink(sink AuditSink) *InvestigationRunner
 	return r
 }
 
+func (r *InvestigationRunner) savePanelSnapshot(taskID string, mutate func(snap map[string]interface{})) {
+	t, found := r.store.GetTask(taskID)
+	if !found {
+		return
+	}
+	if t.Metadata == nil {
+		t.Metadata = make(map[string]interface{})
+	}
+	snap, _ := t.Metadata["panelSnapshot"].(map[string]interface{})
+	if snap == nil {
+		snap = make(map[string]interface{})
+	}
+	mutate(snap)
+	snap["updatedAt"] = time.Now().UTC().Format(time.RFC3339)
+	t.Metadata["panelSnapshot"] = snap
+	r.store.SaveTask(t)
+}
+
 func (r *InvestigationRunner) recordAudit(ctx context.Context, taskID, contextID, eventType, actorID string, details map[string]interface{}) {
 	if r.auditSink == nil {
 		return
@@ -150,7 +169,19 @@ func (r *InvestigationRunner) Run(
 	})
 
 	// Resolve incident inputs via JiraAdapter (user-scoped OAuth) or fallback provider.
+	startedAt := time.Now().UTC()
 	bundle := r.fetchInputs(ctx, taskID, contextID, params, publish)
+	r.savePanelSnapshot(taskID, func(snap map[string]interface{}) {
+		snap["issueKey"] = bundle.IssueKey
+		snap["service"] = bundle.Service
+		snap["deployment"] = bundle.Deployment
+		if !bundle.DeployedAt.IsZero() {
+			snap["deployedAt"] = bundle.DeployedAt.UTC().Format(time.RFC3339)
+		}
+		snap["startedAt"] = startedAt.Format(time.RFC3339)
+		snap["accessIssues"] = bundle.AccessIssues
+		snap["contextUnknowns"] = bundle.Unknowns
+	})
 	r.recordAudit(ctx, taskID, contextID, AuditEventAssignment, "quorum-orchestrator", map[string]interface{}{
 		"issueKey":   bundle.IssueKey,
 		"service":    bundle.Service,
@@ -252,6 +283,41 @@ func (r *InvestigationRunner) Run(
 		rbAssessment = *rbRes.Assessment
 	}
 	proposal := remediation.BuildProposal(bundle.Service, bundle.Deployment, diag, rbRes, rbAssessment)
+	if telRes, ok := report.ResultsByID["telemetry-specialist"]; ok && telRes.TelemetryMetrics != nil {
+		proposal.BaselineErrorRate = telRes.TelemetryMetrics.PreMedianErrorRate
+		proposal.ObservedErrorRate = telRes.TelemetryMetrics.PostMedianErrorRate
+		if telRes.TelemetryMetrics.PreVersion != "" {
+			proposal.PreviousDeployment = telRes.TelemetryMetrics.PreVersion
+		}
+	}
+	r.savePanelSnapshot(taskID, func(snap map[string]interface{}) {
+		var allFindings []specialists.Finding
+		var allUnknowns []string
+		var specSummaries []map[string]interface{}
+		allUnknowns = append(allUnknowns, bundle.Unknowns...)
+		for _, res := range report.OrderedResults {
+			specSummaries = append(specSummaries, map[string]interface{}{
+				"id":            res.SpecialistID,
+				"role":          string(res.Role),
+				"health":        string(res.Health),
+				"findingsCount": len(res.Findings),
+				"unknownsCount": len(res.Unknowns),
+				"error":         res.Error,
+			})
+			for _, f := range res.Findings {
+				fCopy := f
+				fCopy.Claim = escapeMarkdownTags(fCopy.Claim)
+				allFindings = append(allFindings, fCopy)
+			}
+			allUnknowns = append(allUnknowns, res.Unknowns...)
+		}
+		snap["specialists"] = specSummaries
+		snap["findings"] = allFindings
+		snap["unknowns"] = allUnknowns
+		snap["diagnosis"] = diag
+		snap["proposal"] = proposal
+		snap["partialFailure"] = report.Partial
+	})
 	r.recordAudit(ctx, taskID, contextID, AuditEventProposal, "proposal-builder", map[string]interface{}{
 		"proposalStatus":      proposal.Status,
 		"proposalHash":        proposal.ProposalHash,
@@ -308,6 +374,12 @@ func (r *InvestigationRunner) Run(
 				r.store.SaveTask(t)
 			}
 			expectedCmd := remediation.FormatExpectedCommand(ch.Code, ch.RequiredAdvisoryAcks)
+			r.savePanelSnapshot(taskID, func(snap map[string]interface{}) {
+				snap["approvalCode"] = ch.Code
+				snap["expectedCommand"] = expectedCmd
+				snap["expiresAt"] = ch.ExpiresAt.UTC().Format(time.RFC3339)
+				snap["boundIdentity"] = userID
+			})
 			gateMsg := a2a.MakeMessage(
 				"ROLE_AGENT",
 				fmt.Sprintf("### 🛡️ Remediation Approval Required (Simulated)\n\nTo execute the simulated `%s`, reply in this chat with:\n`%s`\n\nTo decline, reply:\n`REJECT %s`",
@@ -427,6 +499,9 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 	}
 
 	if ch.Decision == "rejected" {
+		r.savePanelSnapshot(task.ID, func(snap map[string]interface{}) {
+			snap["failureReason"] = "Remediation proposal rejected by context owner; no action executed."
+		})
 		r.recordAudit(ctx, task.ID, task.ContextID, AuditEventRejection, userID, map[string]interface{}{
 			"code":         ch.Code,
 			"proposalHash": ch.ProposalHash,
@@ -477,6 +552,9 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 	}
 
 	outcomeText := remediation.FormatOutcomeMarkdown(outcome)
+	r.savePanelSnapshot(task.ID, func(snap map[string]interface{}) {
+		snap["outcome"] = outcome
+	})
 	r.recordAudit(ctx, task.ID, task.ContextID, AuditEventOutcome, "simulated-executor", map[string]interface{}{
 		"environment":  outcome.Environment,
 		"service":      outcome.Service,
@@ -702,14 +780,15 @@ func formatSupervisorSummary(bundle *inputs.InputBundle, report SupervisorReport
 	return b.String()
 }
 
-// escapeMarkdownTags wraps angle-bracket redaction tokens (e.g. <UUID>, <IP>) in backticks
-// so Markdown renderers like Rovo Chat do not strip them as HTML tags.
+// escapeMarkdownTags converts angle-bracket redaction tokens (e.g. <UUID>, <IP>) into
+// bracketed tokens ([UUID], [IP]) so Markdown renderers like Rovo Chat do not strip
+// them as raw HTML tags.
 func escapeMarkdownTags(s string) string {
 	replacer := strings.NewReplacer(
-		"<UUID>", "`<UUID>`",
-		"<IP>", "`<IP>`",
-		"<HEX>", "`<HEX>`",
-		"<NUM>", "`<NUM>`",
+		"<UUID>", "[UUID]",
+		"<IP>", "[IP]",
+		"<HEX>", "[HEX]",
+		"<NUM>", "[NUM]",
 	)
 	return replacer.Replace(s)
 }
