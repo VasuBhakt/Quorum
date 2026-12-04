@@ -39,6 +39,9 @@ type Proposal struct {
 	Environment         string                           `json:"environment"`
 	Service             string                           `json:"service,omitempty"`
 	Deployment          string                           `json:"deployment,omitempty"`
+	PreviousDeployment  string                           `json:"previousDeployment,omitempty"`
+	BaselineErrorRate   float64                          `json:"baselineErrorRate,omitempty"`
+	ObservedErrorRate   float64                          `json:"observedErrorRate,omitempty"`
 	Action              string                           `json:"action,omitempty"`
 	ProcedureSource     string                           `json:"procedureSource,omitempty"`
 	ProcedureSteps      []string                         `json:"procedureSteps,omitempty"`

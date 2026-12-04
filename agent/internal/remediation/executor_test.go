@@ -11,13 +11,16 @@ import (
 
 func TestSimulatedExecutor_P306(t *testing.T) {
 	prop := remediation.Proposal{
-		Status:            remediation.StatusEligible,
-		ProposalHash:      "hash-exec-1",
-		Environment:       "simulated",
-		Service:           "checkout-api",
-		Deployment:        "release-2.8.1",
-		Action:            "rollback",
-		VerificationSteps: []string{"Error rate returns below 0.5%"},
+		Status:             remediation.StatusEligible,
+		ProposalHash:       "hash-exec-1",
+		Environment:        "simulated",
+		Service:            "checkout-api",
+		Deployment:         "release-2.8.1",
+		PreviousDeployment: "release-2.8.0",
+		BaselineErrorRate:  0.004,
+		ObservedErrorRate:  0.079,
+		Action:             "rollback",
+		VerificationSteps:  []string{"Error rate returns below 0.5%"},
 	}
 
 	t.Run("refuses execution without consumed approved challenge", func(t *testing.T) {

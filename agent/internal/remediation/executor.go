@@ -4,6 +4,8 @@
 //
 // This file (executor.go) implements SimulatedExecutor, which modifies ONLY an
 // in-memory sample service state and has zero network clients or shell execution.
+// Measured telemetry baselines, error rates, and versions from the incident inputs
+// are used whenever present, with env-configured fallbacks via ExecutorConfig.
 package remediation
 
 import (
@@ -18,6 +20,23 @@ var (
 	// ErrExecutionNotApproved is returned if Execute is called without a valid, consumed approval.
 	ErrExecutionNotApproved = errors.New("cannot execute simulated remediation without verified approval")
 )
+
+// ExecutorConfig provides configurable fallback defaults when incident telemetry
+// does not supply explicit error-rate baselines or version columns.
+type ExecutorConfig struct {
+	DefaultBeforeErrorRate float64
+	DefaultAfterErrorRate  float64
+	PreviousVersionSuffix  string
+}
+
+// DefaultExecutorConfig returns safe defaults matching config.Load().
+func DefaultExecutorConfig() ExecutorConfig {
+	return ExecutorConfig{
+		DefaultBeforeErrorRate: 0.079,
+		DefaultAfterErrorRate:  0.004,
+		PreviousVersionSuffix:  "-prev",
+	}
+}
 
 // ServiceState represents the in-memory sample environment state of a target service.
 type ServiceState struct {
@@ -47,12 +66,28 @@ type ExecutionOutcome struct {
 // SimulatedExecutor applies approved remediation actions to an in-memory sample environment.
 type SimulatedExecutor struct {
 	mu     sync.Mutex
+	cfg    ExecutorConfig
 	states map[string]ServiceState
 }
 
-// NewSimulatedExecutor creates a SimulatedExecutor with empty/on-demand sample state.
+// NewSimulatedExecutor creates a SimulatedExecutor with DefaultExecutorConfig.
 func NewSimulatedExecutor() *SimulatedExecutor {
+	return NewSimulatedExecutorWithConfig(DefaultExecutorConfig())
+}
+
+// NewSimulatedExecutorWithConfig creates a SimulatedExecutor with explicit ExecutorConfig.
+func NewSimulatedExecutorWithConfig(cfg ExecutorConfig) *SimulatedExecutor {
+	if cfg.DefaultBeforeErrorRate <= 0 {
+		cfg.DefaultBeforeErrorRate = 0.079
+	}
+	if cfg.DefaultAfterErrorRate <= 0 {
+		cfg.DefaultAfterErrorRate = 0.004
+	}
+	if strings.TrimSpace(cfg.PreviousVersionSuffix) == "" {
+		cfg.PreviousVersionSuffix = "-prev"
+	}
 	return &SimulatedExecutor{
+		cfg:    cfg,
 		states: make(map[string]ServiceState),
 	}
 }
@@ -85,8 +120,21 @@ func (e *SimulatedExecutor) Execute(proposal Proposal, ch *Challenge) (Execution
 	}
 
 	now := time.Now().UTC()
-	service := nonEmptyStr(proposal.Service, "sample-service")
-	deployment := nonEmptyStr(proposal.Deployment, "release-2.8.1")
+	service := nonEmptyStr(proposal.Service, "target-service")
+	deployment := nonEmptyStr(proposal.Deployment, "current-deployment")
+
+	prevDeployment := strings.TrimSpace(proposal.PreviousDeployment)
+	if prevDeployment == "" {
+		prevDeployment = deployment + e.cfg.PreviousVersionSuffix
+	}
+	beforeErr := proposal.ObservedErrorRate
+	if beforeErr <= 0 {
+		beforeErr = e.cfg.DefaultBeforeErrorRate
+	}
+	afterErr := proposal.BaselineErrorRate
+	if afterErr <= 0 {
+		afterErr = e.cfg.DefaultAfterErrorRate
+	}
 
 	e.mu.Lock()
 	before, exists := e.states[service]
@@ -94,9 +142,9 @@ func (e *SimulatedExecutor) Execute(proposal Proposal, ch *Challenge) (Execution
 		before = ServiceState{
 			Service:            service,
 			ActiveDeployment:   deployment,
-			PreviousDeployment: inferPreviousDeployment(deployment),
+			PreviousDeployment: prevDeployment,
 			Status:             "degraded (simulated)",
-			SimulatedErrorRate: 0.079,
+			SimulatedErrorRate: beforeErr,
 			UpdatedAt:          now,
 		}
 	}
@@ -106,7 +154,7 @@ func (e *SimulatedExecutor) Execute(proposal Proposal, ch *Challenge) (Execution
 		ActiveDeployment:   before.PreviousDeployment,
 		PreviousDeployment: before.ActiveDeployment,
 		Status:             "recovered (simulated)",
-		SimulatedErrorRate: 0.004,
+		SimulatedErrorRate: afterErr,
 		UpdatedAt:          now,
 	}
 	if proposal.Action == "mitigation" {
@@ -161,11 +209,4 @@ func FormatOutcomeMarkdown(out ExecutionOutcome) string {
 		b.WriteString(fmt.Sprintf("- %s\n", v))
 	}
 	return b.String()
-}
-
-func inferPreviousDeployment(current string) string {
-	if current == "release-2.8.1" {
-		return "release-2.8.0"
-	}
-	return current + "-prev"
 }
