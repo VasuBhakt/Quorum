@@ -36,6 +36,7 @@ type InvestigationRunner struct {
 	correlationEngine *correlation.Engine
 	approvalStore     *remediation.ApprovalStore
 	executor          *remediation.SimulatedExecutor
+	auditSink         AuditSink
 }
 
 // NewInvestigationRunner constructs an InvestigationRunner wired to the given store,
@@ -82,6 +83,37 @@ func (r *InvestigationRunner) WithSimulatedExecutor(exec *remediation.SimulatedE
 	return r
 }
 
+// WithAuditSink attaches an append-only AuditSink for P3-07 timeline recording.
+func (r *InvestigationRunner) WithAuditSink(sink AuditSink) *InvestigationRunner {
+	if sink != nil {
+		r.auditSink = sink
+	}
+	return r
+}
+
+func (r *InvestigationRunner) recordAudit(ctx context.Context, taskID, contextID, eventType, actorID string, details map[string]interface{}) {
+	if r.auditSink == nil {
+		return
+	}
+	var instID, cloudID, userID string
+	if caller, ok := auth.CallerFromContext(ctx); ok {
+		instID = caller.InstallationID
+		cloudID = caller.CloudID
+		userID = caller.UserAccountID
+	}
+	_ = r.auditSink.AppendAudit(ctx, AuditEntry{
+		ID:             a2a.NewUUID(),
+		InstallationID: instID,
+		CloudID:        cloudID,
+		UserAccountID:  userID,
+		ContextID:      contextID,
+		TaskID:         taskID,
+		EventType:      eventType,
+		ActorID:        actorID,
+		Details:        details,
+	})
+}
+
 // Run implements a2a.StreamRunner, driving the task from TASK_STATE_WORKING through
 // per-specialist progress events (started, partial, completed), emitting the
 // specialist summary artifact, and concluding in TASK_STATE_COMPLETED.
@@ -119,6 +151,11 @@ func (r *InvestigationRunner) Run(
 
 	// Resolve incident inputs via JiraAdapter (user-scoped OAuth) or fallback provider.
 	bundle := r.fetchInputs(ctx, taskID, contextID, params, publish)
+	r.recordAudit(ctx, taskID, contextID, AuditEventAssignment, "quorum-orchestrator", map[string]interface{}{
+		"issueKey":   bundle.IssueKey,
+		"service":    bundle.Service,
+		"deployment": bundle.Deployment,
+	})
 	specInput := bundle.ToSpecialistInput(taskID, contextID)
 
 	// Surface typed input retrieval / permission failures immediately over SSE (Rule 9).
@@ -156,6 +193,11 @@ func (r *InvestigationRunner) Run(
 		defer mu.Unlock()
 
 		text := formatProgressMessage(ev)
+		if ev.Stage == StageStarted {
+			r.recordAudit(ctx, taskID, contextID, AuditEventDispatch, ev.SpecialistID, map[string]interface{}{
+				"role": string(ev.Role),
+			})
+		}
 		msg := a2a.MakeMessage("ROLE_AGENT", text, taskID, contextID)
 		msg.Metadata = map[string]interface{}{
 			"specialistId": ev.SpecialistID,
@@ -182,7 +224,27 @@ func (r *InvestigationRunner) Run(
 	}
 
 	report := r.supervisor.RunWithProgress(ctx, specInput, r.specialists, emitProgress)
+	for _, res := range report.OrderedResults {
+		for _, f := range res.Findings {
+			r.recordAudit(ctx, taskID, contextID, AuditEventFinding, res.SpecialistID, map[string]interface{}{
+				"findingId": f.ID,
+				"role":      string(f.Role),
+				"support":   string(f.Support),
+				"sourceRef": f.SourceRef,
+				"locator":   f.Locator,
+				"claim":     f.Claim,
+			})
+		}
+	}
+
 	diag := r.correlationEngine.Correlate(bundle.DeployedAt, report.OrderedResults)
+	r.recordAudit(ctx, taskID, contextID, AuditEventDiagnosis, "correlation-engine", map[string]interface{}{
+		"hypothesis":      diag.Hypothesis,
+		"support":         string(diag.Support),
+		"evidenceIds":     diag.EvidenceIDs,
+		"conflictsCount":  len(diag.Conflicts),
+		"missingEvidence": diag.MissingEvidence,
+	})
 
 	rbRes := report.ResultsByID["runbook-specialist"]
 	var rbAssessment specialists.RunbookAssessment
@@ -190,6 +252,14 @@ func (r *InvestigationRunner) Run(
 		rbAssessment = *rbRes.Assessment
 	}
 	proposal := remediation.BuildProposal(bundle.Service, bundle.Deployment, diag, rbRes, rbAssessment)
+	r.recordAudit(ctx, taskID, contextID, AuditEventProposal, "proposal-builder", map[string]interface{}{
+		"proposalStatus":      proposal.Status,
+		"proposalHash":        proposal.ProposalHash,
+		"action":              proposal.Action,
+		"environment":         proposal.Environment,
+		"advisoryAckRequired": proposal.AdvisoryAckRequired,
+		"blockingReasons":     proposal.BlockingReasons,
+	})
 
 	// Emit diagnostic consensus, remediation proposal status & specialist summary artifact
 	summaryText := formatSupervisorSummary(bundle, report, diag, proposal)
@@ -357,6 +427,10 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 	}
 
 	if ch.Decision == "rejected" {
+		r.recordAudit(ctx, task.ID, task.ContextID, AuditEventRejection, userID, map[string]interface{}{
+			"code":         ch.Code,
+			"proposalHash": ch.ProposalHash,
+		})
 		rejMsg := a2a.MakeMessage("ROLE_AGENT", "Remediation proposal rejected by context owner. No simulated action executed.", task.ID, task.ContextID)
 		_, _ = r.store.UpdateStatus(task.ID, a2a.TaskStateCanceled, rejMsg)
 		publish(a2a.StreamResponse{
@@ -369,11 +443,25 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 		return
 	}
 
+	r.recordAudit(ctx, task.ID, task.ContextID, AuditEventApproval, userID, map[string]interface{}{
+		"approverUserAccountId": userID,
+		"installationId":        instID,
+		"cloudId":               cloudID,
+		"code":                  ch.Code,
+		"proposalHash":          ch.ProposalHash,
+	})
+
 	// Approved: execute simulated remediation and emit final outcome (P3-06)
 	exec := r.executor
 	if exec == nil {
 		exec = remediation.NewSimulatedExecutor()
 	}
+	r.recordAudit(ctx, task.ID, task.ContextID, AuditEventAction, "simulated-executor", map[string]interface{}{
+		"environment":  "simulated",
+		"action":       ch.Proposal.Action,
+		"service":      ch.Proposal.Service,
+		"proposalHash": ch.ProposalHash,
+	})
 	outcome, execErr := exec.Execute(ch.Proposal, ch)
 	if execErr != nil {
 		failMsg := a2a.MakeMessage("ROLE_AGENT", fmt.Sprintf("Simulated execution blocked: %v", execErr), task.ID, task.ContextID)
@@ -389,6 +477,14 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 	}
 
 	outcomeText := remediation.FormatOutcomeMarkdown(outcome)
+	r.recordAudit(ctx, task.ID, task.ContextID, AuditEventOutcome, "simulated-executor", map[string]interface{}{
+		"environment":  outcome.Environment,
+		"service":      outcome.Service,
+		"before":       outcome.Before.ActiveDeployment,
+		"after":        outcome.After.ActiveDeployment,
+		"summary":      outcome.Summary,
+		"proposalHash": outcome.ProposalHash,
+	})
 	publish(a2a.StreamResponse{
 		ArtifactUpdate: &a2a.ArtifactUpdateEvent{
 			TaskID:    task.ID,

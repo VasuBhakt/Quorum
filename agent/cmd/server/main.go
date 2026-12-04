@@ -106,9 +106,11 @@ func main() {
 		OnsetTolerance: cfg.CorrelationOnsetTolerance,
 	})
 	approvalStore := remediation.NewApprovalStore(cfg.ApprovalTTL)
+	auditBridge := &storeAuditBridge{store: underlyingStore}
 	runner := orchestrator.NewInvestigationRunner(taskStore, supervisor, specs, jiraAdapter, nil).
 		WithCorrelationEngine(corrEngine).
-		WithApprovalStore(approvalStore)
+		WithApprovalStore(approvalStore).
+		WithAuditSink(auditBridge)
 	a2aHandler.SetStreamRunner(runner.Run)
 
 	// 6. Setup HTTP Router
@@ -174,4 +176,23 @@ func main() {
 		log.Printf("[ERROR] Server shutdown error: %v", err)
 	}
 	log.Printf("[INFO] Server stopped.")
+}
+
+type storeAuditBridge struct {
+	store store.Store
+}
+
+func (b *storeAuditBridge) AppendAudit(ctx context.Context, entry orchestrator.AuditEntry) error {
+	return b.store.AppendAudit(ctx, &store.AuditRecord{
+		ID:             entry.ID,
+		InstallationID: entry.InstallationID,
+		CloudID:        entry.CloudID,
+		UserAccountID:  entry.UserAccountID,
+		ContextID:      entry.ContextID,
+		TaskID:         entry.TaskID,
+		EventType:      entry.EventType,
+		ActorID:        entry.ActorID,
+		Details:        entry.Details,
+		CreatedAt:      entry.CreatedAt,
+	})
 }
