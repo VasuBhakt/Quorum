@@ -371,9 +371,11 @@ func TestInvestigationRunner_ApprovalGate_INPUT_REQUIRED(t *testing.T) {
 		t.Fatalf("expected plain-language reply to remain in INPUT_REQUIRED, got:\n%s", body2)
 	}
 
-	// 3. Exact typed APPROVE + ACK completes the task
+	// 3. Exact typed APPROVE + ACK executes simulated rollback and completes the task
 	body3 := sendStream("m-gate-3", "APPROVE "+ch.Code+" ACK notify-db-owner-notice")
-	if !strings.Contains(body3, a2a.TaskStateCompleted) {
-		t.Fatalf("expected TASK_STATE_COMPLETED after valid APPROVE+ACK, got:\n%s", body3)
+	for _, want := range []string{a2a.TaskStateCompleted, "Simulated Remediation Complete", "release-2.8.0", "SIMULATED PASS", "executionOutcome"} {
+		if !strings.Contains(body3, want) {
+			t.Errorf("expected simulated outcome substring %q after APPROVE+ACK, got:\n%s", want, body3)
+		}
 	}
 }

@@ -35,6 +35,7 @@ type InvestigationRunner struct {
 	fallbackProvider  inputs.InputProvider
 	correlationEngine *correlation.Engine
 	approvalStore     *remediation.ApprovalStore
+	executor          *remediation.SimulatedExecutor
 }
 
 // NewInvestigationRunner constructs an InvestigationRunner wired to the given store,
@@ -53,6 +54,7 @@ func NewInvestigationRunner(
 		jiraProvider:      jiraProvider,
 		fallbackProvider:  fallbackProvider,
 		correlationEngine: correlation.NewEngine(correlation.DefaultConfig()),
+		executor:          remediation.NewSimulatedExecutor(),
 	}
 }
 
@@ -68,6 +70,14 @@ func (r *InvestigationRunner) WithCorrelationEngine(eng *correlation.Engine) *In
 func (r *InvestigationRunner) WithApprovalStore(as *remediation.ApprovalStore) *InvestigationRunner {
 	if as != nil {
 		r.approvalStore = as
+	}
+	return r
+}
+
+// WithSimulatedExecutor overrides the simulated remediation executor.
+func (r *InvestigationRunner) WithSimulatedExecutor(exec *remediation.SimulatedExecutor) *InvestigationRunner {
+	if exec != nil {
+		r.executor = exec
 	}
 	return r
 }
@@ -359,8 +369,44 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 		return
 	}
 
-	// Approved: transition through COMPLETED (P3-06 plugs simulated executor here)
-	doneMsg := a2a.MakeMessage("ROLE_AGENT", fmt.Sprintf("Approval `%s` verified for simulated remediation.", ch.Code), task.ID, task.ContextID)
+	// Approved: execute simulated remediation and emit final outcome (P3-06)
+	exec := r.executor
+	if exec == nil {
+		exec = remediation.NewSimulatedExecutor()
+	}
+	outcome, execErr := exec.Execute(ch.Proposal, ch)
+	if execErr != nil {
+		failMsg := a2a.MakeMessage("ROLE_AGENT", fmt.Sprintf("Simulated execution blocked: %v", execErr), task.ID, task.ContextID)
+		_, _ = r.store.UpdateStatus(task.ID, a2a.TaskStateFailed, failMsg)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    task.ID,
+				ContextID: task.ContextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateFailed, Message: failMsg},
+			},
+		})
+		return
+	}
+
+	outcomeText := remediation.FormatOutcomeMarkdown(outcome)
+	publish(a2a.StreamResponse{
+		ArtifactUpdate: &a2a.ArtifactUpdateEvent{
+			TaskID:    task.ID,
+			ContextID: task.ContextID,
+			LastChunk: true,
+			Artifact: &a2a.Artifact{
+				ArtifactID:  "remediation-outcome-" + task.ID,
+				Name:        "Quorum Simulated Remediation Outcome",
+				Description: fmt.Sprintf("Simulated %s outcome for %s", outcome.Action, outcome.Service),
+				Parts: []a2a.Part{
+					{Text: outcomeText, MediaType: "text/markdown"},
+					{MediaType: "application/json", Data: map[string]interface{}{"executionOutcome": outcome}},
+				},
+			},
+		},
+	})
+
+	doneMsg := a2a.MakeMessage("ROLE_AGENT", outcomeText, task.ID, task.ContextID)
 	_, _ = r.store.UpdateStatus(task.ID, a2a.TaskStateCompleted, doneMsg)
 	publish(a2a.StreamResponse{
 		StatusUpdate: &a2a.StatusUpdateEvent{
