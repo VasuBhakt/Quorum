@@ -118,7 +118,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
   Done when: tests cover correct and incorrect command, advisory acknowledgement, blocking prerequisite bypass, expiry, replay, wrong user, wrong task and changed proposal hash.
 - [x] **P3-06 Simulated executor and outcome**
   Done when: approval changes sample environment state; the task completes with the outcome and verification result in its final message (the user can draft a work item comment from it, per Jira's flow); everything is labeled simulated. App-posted comments are optional and need a write scope.
-- [ ] **P3-07 Audit timeline**
+- [x] **P3-07 Audit timeline**
   Done when: append-only audit includes assignment, dispatch, each finding, diagnosis, proposal, approver identity, action, outcome. Optional hash chain is a stretch.
 - [ ] **P3-08 Headless end-to-end script**
   Done when: one command runs the full demo incident against a test Jira site and checks the final state.
