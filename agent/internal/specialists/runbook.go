@@ -139,7 +139,8 @@ func (s *RunbookSpecialist) Assess(ctx context.Context, input Input) (RunbookAss
 	if !hasRunbook || len(bytes.TrimSpace(rawRunbook)) == 0 {
 		assessment.BlockingReasons = append(assessment.BlockingReasons, "no applicable runbook")
 		res.Unknowns = append(res.Unknowns, "no applicable runbook")
-		return assessment, res, nil
+		res.Assessment = &assessment
+	return assessment, res, nil
 	}
 
 	assessment.Found = true
@@ -377,6 +378,7 @@ func (s *RunbookSpecialist) Assess(ctx context.Context, input Input) (RunbookAss
 		})
 	}
 
+	res.Assessment = &assessment
 	return assessment, res, nil
 }
 

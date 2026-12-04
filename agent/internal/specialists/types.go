@@ -76,6 +76,7 @@ type Result struct {
 	Findings     []Finding
 	Unknowns     []string
 	Error        string
+	Assessment   *RunbookAssessment `json:"assessment,omitempty"`
 }
 
 // Specialist is the uniform contract implemented by Telemetry, Logs, and Runbook Assessor.
