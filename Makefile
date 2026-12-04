@@ -1,7 +1,7 @@
 # Quorum Makefile
 # Standard development, testing, and build targets
 
-.PHONY: all test lint build run clean
+.PHONY: all test lint build run e2e clean
 
 all: test lint build
 
@@ -16,6 +16,9 @@ build:
 
 run:
 	go run ./agent/cmd/server
+
+e2e:
+	go run ./agent/cmd/e2e
 
 clean:
 	rm -rf bin/
