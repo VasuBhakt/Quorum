@@ -116,7 +116,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
 - [x] **P3-05 Approval flow** (ADR-012)
   Do: primary path is INPUT_REQUIRED in the same agent conversation. Resolve the caller from the app-user token and `/myself`, then require context-owner match. Parse exact typed ACK / APPROVE / REJECT commands. Bind single-use challenge to installation, cloud, user, context, task, proposal hash and expiry. The issue panel remains read-only for approval in v1. Resolve task continuation semantics from S4.
   Done when: tests cover correct and incorrect command, advisory acknowledgement, blocking prerequisite bypass, expiry, replay, wrong user, wrong task and changed proposal hash.
-- [ ] **P3-06 Simulated executor and outcome**
+- [x] **P3-06 Simulated executor and outcome**
   Done when: approval changes sample environment state; the task completes with the outcome and verification result in its final message (the user can draft a work item comment from it, per Jira's flow); everything is labeled simulated. App-posted comments are optional and need a write scope.
 - [ ] **P3-07 Audit timeline**
   Done when: append-only audit includes assignment, dispatch, each finding, diagnosis, proposal, approver identity, action, outcome. Optional hash chain is a stretch.
