@@ -261,20 +261,27 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	// 4. Create initial TASK_STATE_SUBMITTED snapshot (AGENTS.md Rule 4) and register subscriber
-	// BEFORE launching background execution so no events are missed and event #1 is always Task.
-	initialTask := &Task{
-		ID:        taskID,
-		ContextID: contextID,
-		Status: TaskStatus{
-			State:   TaskStateSubmitted,
-			Message: MakeMessage("ROLE_AGENT", "Task acknowledged. Starting Quorum investigation...", taskID, contextID),
-		},
-		Owner: callerOwner,
+	// 4. Create initial TASK_STATE_SUBMITTED snapshot (AGENTS.md Rule 4) unless resuming an
+	// active TASK_STATE_INPUT_REQUIRED task (whose state & metadata must be preserved).
+	resumingInputRequired := hasActive && activeTask.Status.State == TaskStateInputRequired
+	var sub *subscriber
+	if resumingInputRequired {
+		sub = h.broker.SubscribeNew(taskID)
+		h.broker.Publish(taskID, StreamResponse{Task: activeTask})
+	} else {
+		initialTask := &Task{
+			ID:        taskID,
+			ContextID: contextID,
+			Status: TaskStatus{
+				State:   TaskStateSubmitted,
+				Message: MakeMessage("ROLE_AGENT", "Task acknowledged. Starting Quorum investigation...", taskID, contextID),
+			},
+			Owner: callerOwner,
+		}
+		h.store.SaveTask(initialTask)
+		sub = h.broker.SubscribeNew(taskID)
+		h.broker.Publish(taskID, StreamResponse{Task: initialTask})
 	}
-	h.store.SaveTask(initialTask)
-	sub := h.broker.SubscribeNew(taskID)
-	h.broker.Publish(taskID, StreamResponse{Task: initialTask})
 
 	// 5. Run investigation asynchronously so client disconnects do not abort task work
 	// and SubscribeToTask can reconnect seamlessly without duplicating work.

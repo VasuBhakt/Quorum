@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"quorum/agent/internal/a2a"
+	"quorum/agent/internal/auth"
 	"quorum/agent/internal/inputs"
 	"quorum/agent/internal/orchestrator"
+	"quorum/agent/internal/remediation"
 	"quorum/agent/internal/specialists"
 )
 
@@ -298,5 +300,80 @@ func TestInvestigationRunner_OnDiskDefaultFixture(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("default fixture SSE stream missing %q\n%s", want, body)
 		}
+	}
+}
+
+func TestInvestigationRunner_ApprovalGate_INPUT_REQUIRED(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	sup := orchestrator.NewSupervisor(orchestrator.SupervisorConfig{
+		PerSpecialistTimeout: 2 * time.Second,
+		MaxConcurrent:        3,
+	})
+	specs := []specialists.Specialist{
+		specialists.NewTelemetrySpecialist(specialists.DefaultTelemetryConfig()),
+		specialists.NewLogsSpecialist(specialists.DefaultLogsConfig()),
+		specialists.NewRunbookSpecialist(specialists.DefaultRunbookConfig()),
+	}
+
+	fixtureDir := filepath.Join("..", "..", "..", "fixtures", "default")
+	provider := inputs.NewFixtureAdapter(fixtureDir, 5*1024*1024)
+	approvalStore := remediation.NewApprovalStore(15 * time.Minute)
+	runner := orchestrator.NewInvestigationRunner(store, sup, specs, nil, provider).
+		WithApprovalStore(approvalStore)
+	handler.SetStreamRunner(runner.Run)
+
+	caller := &auth.CallerIdentity{
+		InstallationID: "inst-1",
+		CloudID:        "cloud-1",
+		UserAccountID:  "user-1",
+	}
+	sendStream := func(msgID, text string) string {
+		raw, _ := json.Marshal(map[string]interface{}{
+			"jsonrpc": "2.0",
+			"id":      "rpc-" + msgID,
+			"method":  "SendStreamingMessage",
+			"params": map[string]interface{}{
+				"message": map[string]interface{}{
+					"messageId": msgID,
+					"contextId": "ctx-gate-1",
+					"role":      "ROLE_USER",
+					"parts":     []map[string]string{{"text": text}},
+				},
+			},
+		})
+		req := httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewReader(raw))
+		req = req.WithContext(auth.WithCaller(req.Context(), caller))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+
+	// 1. Initial investigation pauses at TASK_STATE_INPUT_REQUIRED
+	body1 := sendStream("m-gate-1", "Investigate INC-1")
+	if !strings.Contains(body1, a2a.TaskStateInputRequired) || !strings.Contains(body1, "APPROVE CONFIRM-") {
+		t.Fatalf("expected INPUT_REQUIRED with CONFIRM code, got:\n%s", body1)
+	}
+
+	active, ok := store.GetActiveTaskForContext("ctx-gate-1")
+	if !ok || active.Status.State != a2a.TaskStateInputRequired {
+		t.Fatalf("expected active task in INPUT_REQUIRED, got %+v (ok=%v)", active, ok)
+	}
+	ch, ok := approvalStore.GetChallenge(active.ID)
+	if !ok {
+		t.Fatalf("expected challenge issued for task %s", active.ID)
+	}
+
+	// 2. Plain-language reply must NOT bypass the gate
+	body2 := sendStream("m-gate-2", "yes please roll it back now")
+	if !strings.Contains(body2, a2a.TaskStateInputRequired) || !strings.Contains(body2, "Approval not accepted") {
+		t.Fatalf("expected plain-language reply to remain in INPUT_REQUIRED, got:\n%s", body2)
+	}
+
+	// 3. Exact typed APPROVE + ACK completes the task
+	body3 := sendStream("m-gate-3", "APPROVE "+ch.Code+" ACK notify-db-owner-notice")
+	if !strings.Contains(body3, a2a.TaskStateCompleted) {
+		t.Fatalf("expected TASK_STATE_COMPLETED after valid APPROVE+ACK, got:\n%s", body3)
 	}
 }

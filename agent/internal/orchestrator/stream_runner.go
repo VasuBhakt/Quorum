@@ -9,6 +9,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -33,6 +34,7 @@ type InvestigationRunner struct {
 	jiraProvider      inputs.InputProvider
 	fallbackProvider  inputs.InputProvider
 	correlationEngine *correlation.Engine
+	approvalStore     *remediation.ApprovalStore
 }
 
 // NewInvestigationRunner constructs an InvestigationRunner wired to the given store,
@@ -62,6 +64,14 @@ func (r *InvestigationRunner) WithCorrelationEngine(eng *correlation.Engine) *In
 	return r
 }
 
+// WithApprovalStore enables the INPUT_REQUIRED human-approval gate for eligible proposals.
+func (r *InvestigationRunner) WithApprovalStore(as *remediation.ApprovalStore) *InvestigationRunner {
+	if as != nil {
+		r.approvalStore = as
+	}
+	return r
+}
+
 // Run implements a2a.StreamRunner, driving the task from TASK_STATE_WORKING through
 // per-specialist progress events (started, partial, completed), emitting the
 // specialist summary artifact, and concluding in TASK_STATE_COMPLETED.
@@ -71,6 +81,14 @@ func (r *InvestigationRunner) Run(
 	params a2a.InboundMessageParams,
 	publish func(a2a.StreamResponse),
 ) {
+	// If resuming a task waiting in TASK_STATE_INPUT_REQUIRED, handle typed approval flow (P3-05).
+	if r.approvalStore != nil {
+		if existing, found := r.store.GetTask(taskID); found && existing.Status.State == a2a.TaskStateInputRequired {
+			r.handleApprovalContinuation(ctx, existing, params, publish)
+			return
+		}
+	}
+
 	workingMsg := a2a.MakeMessage(
 		"ROLE_AGENT",
 		"Quorum investigation started: resolving incident context and dispatching specialists...",
@@ -191,6 +209,47 @@ func (r *InvestigationRunner) Run(
 		},
 	})
 
+	// If approvalStore is configured and proposal is eligible, issue a single-use challenge
+	// and pause in TASK_STATE_INPUT_REQUIRED (ADR-012 / P3-05).
+	if r.approvalStore != nil && proposal.Status == remediation.StatusEligible {
+		var instID, cloudID, userID string
+		if caller, ok := auth.CallerFromContext(ctx); ok {
+			instID = caller.InstallationID
+			cloudID = caller.CloudID
+			userID = caller.UserAccountID
+		}
+		ch, err := r.approvalStore.IssueChallenge(instID, cloudID, userID, contextID, taskID, proposal)
+		if err == nil {
+			if t, found := r.store.GetTask(taskID); found {
+				if t.Metadata == nil {
+					t.Metadata = make(map[string]interface{})
+				}
+				t.Metadata["proposalHash"] = proposal.ProposalHash
+				r.store.SaveTask(t)
+			}
+			expectedCmd := remediation.FormatExpectedCommand(ch.Code, ch.RequiredAdvisoryAcks)
+			gateMsg := a2a.MakeMessage(
+				"ROLE_AGENT",
+				fmt.Sprintf("### 🛡️ Remediation Approval Required (Simulated)\n\nTo execute the simulated `%s`, reply in this chat with:\n`%s`\n\nTo decline, reply:\n`REJECT %s`",
+					proposal.Action, expectedCmd, ch.Code),
+				taskID,
+				contextID,
+			)
+			_, _ = r.store.UpdateStatus(taskID, a2a.TaskStateInputRequired, gateMsg)
+			publish(a2a.StreamResponse{
+				StatusUpdate: &a2a.StatusUpdateEvent{
+					TaskID:    taskID,
+					ContextID: contextID,
+					Status: a2a.TaskStatus{
+						State:   a2a.TaskStateInputRequired,
+						Message: gateMsg,
+					},
+				},
+			})
+			return
+		}
+	}
+
 	completedMsg := a2a.MakeMessage(
 		"ROLE_AGENT",
 		fmt.Sprintf("Quorum specialist investigation complete (%d specialists evaluated).", len(report.OrderedResults)),
@@ -206,6 +265,108 @@ func (r *InvestigationRunner) Run(
 				State:   a2a.TaskStateCompleted,
 				Message: completedMsg,
 			},
+		},
+	})
+}
+
+func (r *InvestigationRunner) handleApprovalContinuation(
+	ctx context.Context,
+	task *a2a.Task,
+	params a2a.InboundMessageParams,
+	publish func(a2a.StreamResponse),
+) {
+	var instID, cloudID, userID string
+	if caller, ok := auth.CallerFromContext(ctx); ok {
+		instID = caller.InstallationID
+		cloudID = caller.CloudID
+		userID = caller.UserAccountID
+	}
+
+	var propHash string
+	if task.Metadata != nil {
+		propHash, _ = task.Metadata["proposalHash"].(string)
+	}
+
+	var cmdText string
+	for _, p := range params.Message.Parts {
+		if strings.TrimSpace(p.Text) != "" {
+			cmdText = strings.TrimSpace(p.Text)
+			break
+		}
+	}
+
+	ch, err := r.approvalStore.VerifyAndConsume(remediation.VerifyRequest{
+		InstallationID: instID,
+		CloudID:        cloudID,
+		UserAccountID:  userID,
+		ContextID:      task.ContextID,
+		TaskID:         task.ID,
+		ProposalHash:   propHash,
+		CommandText:    cmdText,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, remediation.ErrInvalidCommand),
+			errors.Is(err, remediation.ErrInvalidCode),
+			errors.Is(err, remediation.ErrMissingAdvisoryAck),
+			errors.Is(err, remediation.ErrUnauthorizedApprover):
+			retryMsg := a2a.MakeMessage("ROLE_AGENT", fmt.Sprintf("Approval not accepted: %v", err), task.ID, task.ContextID)
+			_, _ = r.store.UpdateStatus(task.ID, a2a.TaskStateInputRequired, retryMsg)
+			publish(a2a.StreamResponse{
+				StatusUpdate: &a2a.StatusUpdateEvent{
+					TaskID:    task.ID,
+					ContextID: task.ContextID,
+					Status:    a2a.TaskStatus{State: a2a.TaskStateInputRequired, Message: retryMsg},
+				},
+			})
+		default:
+			failMsg := a2a.MakeMessage("ROLE_AGENT", fmt.Sprintf("Approval gate closed: %v", err), task.ID, task.ContextID)
+			_, _ = r.store.UpdateStatus(task.ID, a2a.TaskStateFailed, failMsg)
+			publish(a2a.StreamResponse{
+				StatusUpdate: &a2a.StatusUpdateEvent{
+					TaskID:    task.ID,
+					ContextID: task.ContextID,
+					Status:    a2a.TaskStatus{State: a2a.TaskStateFailed, Message: failMsg},
+				},
+			})
+		}
+		return
+	}
+
+	if ch.Decision == "ack_recorded" {
+		ackMsg := a2a.MakeMessage("ROLE_AGENT", fmt.Sprintf("Advisory acknowledgement recorded. Send `APPROVE %s` to continue.", ch.Code), task.ID, task.ContextID)
+		_, _ = r.store.UpdateStatus(task.ID, a2a.TaskStateInputRequired, ackMsg)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    task.ID,
+				ContextID: task.ContextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateInputRequired, Message: ackMsg},
+			},
+		})
+		return
+	}
+
+	if ch.Decision == "rejected" {
+		rejMsg := a2a.MakeMessage("ROLE_AGENT", "Remediation proposal rejected by context owner. No simulated action executed.", task.ID, task.ContextID)
+		_, _ = r.store.UpdateStatus(task.ID, a2a.TaskStateCanceled, rejMsg)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    task.ID,
+				ContextID: task.ContextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateCanceled, Message: rejMsg},
+			},
+		})
+		return
+	}
+
+	// Approved: transition through COMPLETED (P3-06 plugs simulated executor here)
+	doneMsg := a2a.MakeMessage("ROLE_AGENT", fmt.Sprintf("Approval `%s` verified for simulated remediation.", ch.Code), task.ID, task.ContextID)
+	_, _ = r.store.UpdateStatus(task.ID, a2a.TaskStateCompleted, doneMsg)
+	publish(a2a.StreamResponse{
+		StatusUpdate: &a2a.StatusUpdateEvent{
+			TaskID:    task.ID,
+			ContextID: task.ContextID,
+			Status:    a2a.TaskStatus{State: a2a.TaskStateCompleted, Message: doneMsg},
 		},
 	})
 }

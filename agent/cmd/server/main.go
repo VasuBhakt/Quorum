@@ -19,6 +19,7 @@ import (
 	"quorum/agent/internal/correlation"
 	"quorum/agent/internal/inputs"
 	"quorum/agent/internal/orchestrator"
+	"quorum/agent/internal/remediation"
 	"quorum/agent/internal/specialists"
 	"quorum/agent/internal/store"
 )
@@ -104,8 +105,10 @@ func main() {
 	corrEngine := correlation.NewEngine(correlation.Config{
 		OnsetTolerance: cfg.CorrelationOnsetTolerance,
 	})
+	approvalStore := remediation.NewApprovalStore(cfg.ApprovalTTL)
 	runner := orchestrator.NewInvestigationRunner(taskStore, supervisor, specs, jiraAdapter, nil).
-		WithCorrelationEngine(corrEngine)
+		WithCorrelationEngine(corrEngine).
+		WithApprovalStore(approvalStore)
 	a2aHandler.SetStreamRunner(runner.Run)
 
 	// 6. Setup HTTP Router
