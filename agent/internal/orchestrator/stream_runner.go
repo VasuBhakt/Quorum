@@ -16,6 +16,7 @@ import (
 
 	"quorum/agent/internal/a2a"
 	"quorum/agent/internal/auth"
+	"quorum/agent/internal/correlation"
 	"quorum/agent/internal/inputs"
 	"quorum/agent/internal/specialists"
 )
@@ -23,13 +24,14 @@ import (
 var reJiraIssueKey = regexp.MustCompile(`\b([A-Z][A-Z0-9_]*-\d+)\b`)
 
 // InvestigationRunner executes a supervised specialist investigation for an A2A task
-// and emits live progress updates and diagnostic artifacts over the SSE stream.
+// and emits live progress updates, correlated diagnosis, and artifacts over the SSE stream.
 type InvestigationRunner struct {
-	store            a2a.TaskStore
-	supervisor       *Supervisor
-	specialists      []specialists.Specialist
-	jiraProvider     inputs.InputProvider
-	fallbackProvider inputs.InputProvider
+	store             a2a.TaskStore
+	supervisor        *Supervisor
+	specialists       []specialists.Specialist
+	jiraProvider      inputs.InputProvider
+	fallbackProvider  inputs.InputProvider
+	correlationEngine *correlation.Engine
 }
 
 // NewInvestigationRunner constructs an InvestigationRunner wired to the given store,
@@ -42,12 +44,21 @@ func NewInvestigationRunner(
 	fallbackProvider inputs.InputProvider,
 ) *InvestigationRunner {
 	return &InvestigationRunner{
-		store:            store,
-		supervisor:       supervisor,
-		specialists:      specs,
-		jiraProvider:     jiraProvider,
-		fallbackProvider: fallbackProvider,
+		store:             store,
+		supervisor:        supervisor,
+		specialists:       specs,
+		jiraProvider:      jiraProvider,
+		fallbackProvider:  fallbackProvider,
+		correlationEngine: correlation.NewEngine(correlation.DefaultConfig()),
 	}
+}
+
+// WithCorrelationEngine overrides the correlation engine used to compute the Diagnosis object.
+func (r *InvestigationRunner) WithCorrelationEngine(eng *correlation.Engine) *InvestigationRunner {
+	if eng != nil {
+		r.correlationEngine = eng
+	}
+	return r
 }
 
 // Run implements a2a.StreamRunner, driving the task from TASK_STATE_WORKING through
@@ -142,9 +153,10 @@ func (r *InvestigationRunner) Run(
 	}
 
 	report := r.supervisor.RunWithProgress(ctx, specInput, r.specialists, emitProgress)
+	diag := r.correlationEngine.Correlate(bundle.DeployedAt, report.OrderedResults)
 
-	// Emit diagnostic specialist summary artifact
-	summaryText := formatSupervisorSummary(bundle, report)
+	// Emit diagnostic consensus & specialist summary artifact
+	summaryText := formatSupervisorSummary(bundle, report, diag)
 	publish(a2a.StreamResponse{
 		ArtifactUpdate: &a2a.ArtifactUpdateEvent{
 			TaskID:    taskID,
@@ -153,11 +165,17 @@ func (r *InvestigationRunner) Run(
 			Artifact: &a2a.Artifact{
 				ArtifactID:  "evidence-brief-" + taskID,
 				Name:        "Quorum Specialist Findings Brief",
-				Description: fmt.Sprintf("Deterministic specialist findings for %s", nonEmptyOr(bundle.IssueKey, "incident")),
+				Description: fmt.Sprintf("Deterministic specialist findings and diagnosis (%s) for %s", diag.Support, nonEmptyOr(bundle.IssueKey, "incident")),
 				Parts: []a2a.Part{
 					{
 						Text:      summaryText,
 						MediaType: "text/markdown",
+					},
+					{
+						MediaType: "application/json",
+						Data: map[string]interface{}{
+							"diagnosis": diag,
+						},
 					},
 				},
 			},
@@ -306,9 +324,9 @@ func formatProgressMessage(ev ProgressEvent) string {
 	}
 }
 
-func formatSupervisorSummary(bundle *inputs.InputBundle, report SupervisorReport) string {
+func formatSupervisorSummary(bundle *inputs.InputBundle, report SupervisorReport, diag correlation.Diagnosis) string {
 	var b strings.Builder
-	b.WriteString("## Quorum Specialist Investigation\n\n")
+	b.WriteString("## Quorum Diagnostic Brief\n\n")
 	if bundle.IssueKey != "" {
 		b.WriteString(fmt.Sprintf("- **Issue:** `%s`\n", bundle.IssueKey))
 	}
@@ -317,6 +335,19 @@ func formatSupervisorSummary(bundle *inputs.InputBundle, report SupervisorReport
 	}
 	if bundle.Deployment != "" {
 		b.WriteString(fmt.Sprintf("- **Deployment:** `%s`\n", bundle.Deployment))
+	}
+	b.WriteString(fmt.Sprintf("- **Hypothesis:** `%s`\n", diag.Hypothesis))
+	b.WriteString(fmt.Sprintf("- **Diagnosis Support:** `%s` — %s\n", diag.Support, diag.Summary))
+	if len(diag.EvidenceIDs) > 0 {
+		b.WriteString(fmt.Sprintf("- **Evidence IDs:** `%s`\n", strings.Join(diag.EvidenceIDs, "`, `")))
+	}
+	if len(diag.Conflicts) > 0 {
+		for _, c := range diag.Conflicts {
+			b.WriteString(fmt.Sprintf("- **Conflict (`%s`):** %s\n", c.Code, c.Description))
+		}
+	}
+	if len(diag.MissingEvidence) > 0 {
+		b.WriteString(fmt.Sprintf("- **Missing Evidence:** %s\n", strings.Join(diag.MissingEvidence, "; ")))
 	}
 
 	if len(bundle.AccessIssues) > 0 || len(bundle.Unknowns) > 0 {
@@ -338,13 +369,25 @@ func formatSupervisorSummary(bundle *inputs.InputBundle, report SupervisorReport
 	for _, r := range report.OrderedResults {
 		for _, f := range r.Findings {
 			b.WriteString(fmt.Sprintf("\n- **%s** (`%s`, `%s` [%s]): %s",
-				f.SpecialistID, f.Support, f.SourceRef, f.Locator, f.Claim))
+				f.SpecialistID, f.Support, f.SourceRef, f.Locator, escapeMarkdownTags(f.Claim)))
 		}
 		for _, u := range r.Unknowns {
-			b.WriteString(fmt.Sprintf("\n- **%s unknown:** %s", r.SpecialistID, u))
+			b.WriteString(fmt.Sprintf("\n- **%s unknown:** %s", r.SpecialistID, escapeMarkdownTags(u)))
 		}
 	}
 	return b.String()
+}
+
+// escapeMarkdownTags wraps angle-bracket redaction tokens (e.g. <UUID>, <IP>) in backticks
+// so Markdown renderers like Rovo Chat do not strip them as HTML tags.
+func escapeMarkdownTags(s string) string {
+	replacer := strings.NewReplacer(
+		"<UUID>", "`<UUID>`",
+		"<IP>", "`<IP>`",
+		"<HEX>", "`<HEX>`",
+		"<NUM>", "`<NUM>`",
+	)
+	return replacer.Replace(s)
 }
 
 func nonEmptyOr(val, fallback string) string {

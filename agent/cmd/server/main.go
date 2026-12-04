@@ -16,6 +16,7 @@ import (
 	"quorum/agent/internal/a2a"
 	"quorum/agent/internal/auth"
 	"quorum/agent/internal/config"
+	"quorum/agent/internal/correlation"
 	"quorum/agent/internal/inputs"
 	"quorum/agent/internal/orchestrator"
 	"quorum/agent/internal/specialists"
@@ -100,7 +101,11 @@ func main() {
 			cfg.FaultInjectSlowDelay,
 		),
 	}
-	runner := orchestrator.NewInvestigationRunner(taskStore, supervisor, specs, jiraAdapter, nil)
+	corrEngine := correlation.NewEngine(correlation.Config{
+		OnsetTolerance: cfg.CorrelationOnsetTolerance,
+	})
+	runner := orchestrator.NewInvestigationRunner(taskStore, supervisor, specs, jiraAdapter, nil).
+		WithCorrelationEngine(corrEngine)
 	a2aHandler.SetStreamRunner(runner.Run)
 
 	// 6. Setup HTTP Router

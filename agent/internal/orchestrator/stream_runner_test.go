@@ -36,8 +36,8 @@ type progressMockSpecialist struct {
 	fn   func(context.Context, specialists.Input) (specialists.Result, error)
 }
 
-func (m *progressMockSpecialist) ID() string              { return m.id }
-func (m *progressMockSpecialist) Role() specialists.Role  { return m.role }
+func (m *progressMockSpecialist) ID() string             { return m.id }
+func (m *progressMockSpecialist) Role() specialists.Role { return m.role }
 func (m *progressMockSpecialist) Investigate(ctx context.Context, in specialists.Input) (specialists.Result, error) {
 	return m.fn(ctx, in)
 }
@@ -281,7 +281,17 @@ func TestInvestigationRunner_OnDiskDefaultFixture(t *testing.T) {
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewReader(reqBytes)))
 
 	body := rec.Body.String()
-	for _, want := range []string{"checkout-api", "release-2.8.1", "supported", "runbook.md", "Runbook assessment", a2a.TaskStateCompleted} {
+	for _, want := range []string{
+		"checkout-api",
+		"release-2.8.1",
+		"H-deploy-associated-regression",
+		"Diagnosis Support",
+		"supported",
+		"runbook.md",
+		"Runbook assessment",
+		"`\\u003cUUID\\u003e`",
+		a2a.TaskStateCompleted,
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("default fixture SSE stream missing %q\n%s", want, body)
 		}
