@@ -92,6 +92,9 @@ func TestConfig_Defaults(t *testing.T) {
 	if cfg.CorrelationOnsetTolerance != 10*time.Minute {
 		t.Errorf("expected default CorrelationOnsetTolerance 10m, got %v", cfg.CorrelationOnsetTolerance)
 	}
+	if cfg.ApprovalTTL != 15*time.Minute {
+		t.Errorf("expected default ApprovalTTL 15m, got %v", cfg.ApprovalTTL)
+	}
 }
 
 func TestConfig_Overrides(t *testing.T) {
