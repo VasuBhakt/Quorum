@@ -122,7 +122,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
   Done when: append-only audit includes assignment, dispatch, each finding, diagnosis, proposal, approver identity, action, outcome. Optional hash chain is a stretch.
 - [x] **P3-08 Headless end-to-end script**
   Done when: one command runs the full demo incident against a test Jira site and checks the final state.
-- [ ] **G4 check (7 Dec)** `[HUMAN]`
+- [x] **G4 check (7 Dec)** `[HUMAN]`
 
 ## Phase 4: Product surface and judge path (Tue 8 to Mon 14 Dec), gates G5 (10 Dec), Freeze (14 Dec)
 Spec: `docs/05-JUDGE-EXPERIENCE.md`.

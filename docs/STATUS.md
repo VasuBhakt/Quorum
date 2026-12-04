@@ -17,7 +17,7 @@
 | G1 | 24 Nov 2026 | PASSED | All P1-01..P1-10 tests green (`go test -count=1 ./...`), Forge v5.3.0 live on `one-atlas-rixp.atlassian.net`, Render backend healthy |
 | G2 | 3 Dec 2026 | PASSED | `go test -race -count=1 -v ./agent/internal/orchestrator -run "TestP209_TwoSpecialistsRunConcurrently\|TestP209_PartialFailureWithFaultInjection"` passed (`3.856s`) |
 | G3 | 3 Dec 2026 | PASSED | Live Jira `CX-15` on `one-atlas-rixp.atlassian.net` with `fixtures/default/` attachments: `telemetry-specialist`, `logs-specialist`, and `runbook-specialist` all returned `SUCCEEDED` attributable findings in Rovo Chat |
-| G4 | 7 Dec 2026 | Pending | |
+| G4 | 4 Dec 2026 | PASSED | Live Jira `CX-15` on `one-atlas-rixp.atlassian.net`: investigation -> `supported` Diagnosis -> `eligible` Proposal -> `INPUT_REQUIRED` -> `APPROVE CONFIRM-C7BF87 ACK notify-db-owner-notice` by `712020:0592c12f-8794-41df-9348-94d2ba64a226` -> Simulated Rollback (`release-2.8.1` -> `release-2.8.0`), plus `go run ./agent/cmd/e2e` & `go test -race -count=1 ./...` green |
 | G5 | 10 Dec 2026 | Pending | |
 | Feature freeze | 14 Dec 2026 | Pending | |
 | Internal submission | 20 Dec 2026 | Pending | |
