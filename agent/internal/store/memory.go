@@ -351,6 +351,32 @@ func (s *MemoryStore) GetEventsScoped(ctx context.Context, scope Scope, taskID s
 	return res, nil
 }
 
+// ListTasksScoped retrieves all tasks owned by scope ordered newest-first by UpdatedAt.
+func (s *MemoryStore) ListTasksScoped(ctx context.Context, scope Scope) ([]*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var results []*TaskRecord
+	for _, task := range s.tasks {
+		if scope.Matches(task.InstallationID, task.CloudID, task.UserAccountID) {
+			cp := *task
+			results = append(results, &cp)
+		}
+	}
+	// Sort newest-first deterministically
+	for i := 0; i < len(results); i++ {
+		for j := i + 1; j < len(results); j++ {
+			if results[j].UpdatedAt.After(results[i].UpdatedAt) {
+				results[i], results[j] = results[j], results[i]
+			}
+		}
+	}
+	return results, nil
+}
+
 // GetAuditLogScoped retrieves audit entries for taskID owned by scope.
 func (s *MemoryStore) GetAuditLogScoped(ctx context.Context, scope Scope, taskID string) ([]*AuditRecord, error) {
 	if !scope.IsValid() {

@@ -43,6 +43,7 @@ type Store interface {
 	CancelTaskScoped(ctx context.Context, scope Scope, taskID string) (*TaskRecord, error)
 	GetActiveTaskForContextScoped(ctx context.Context, scope Scope, contextID string) (*TaskRecord, error)
 	GetTasksForContextScoped(ctx context.Context, scope Scope, contextID string) ([]*TaskRecord, error)
+	ListTasksScoped(ctx context.Context, scope Scope) ([]*TaskRecord, error)
 	GetEventsScoped(ctx context.Context, scope Scope, taskID string) ([]a2a.StreamResponse, error)
 	GetAuditLogScoped(ctx context.Context, scope Scope, taskID string) ([]*AuditRecord, error)
 

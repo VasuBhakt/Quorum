@@ -680,6 +680,57 @@ func (s *SQLiteStore) GetEventsScoped(ctx context.Context, scope Scope, taskID s
 	return s.GetEvents(ctx, taskID)
 }
 
+// ListTasksScoped retrieves all tasks owned by scope ordered newest-first by updated_at.
+func (s *SQLiteStore) ListTasksScoped(ctx context.Context, scope Scope) ([]*TaskRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	query := `
+	SELECT id, context_id, installation_id, cloud_id, user_account_id,
+	       state, status_message, artifacts, metadata, created_at, updated_at
+	FROM tasks
+	WHERE installation_id = ? AND cloud_id = ? AND user_account_id = ?
+	ORDER BY updated_at DESC;`
+
+	rows, err := s.db.QueryContext(ctx, query, scope.InstallationID, scope.CloudID, scope.UserAccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []*TaskRecord
+	for rows.Next() {
+		var r TaskRecord
+		var statusMsgJSON, artifactsJSON, metadataJSON, createdAtStr, updatedAtStr sql.NullString
+		if err := rows.Scan(
+			&r.ID, &r.ContextID, &r.InstallationID, &r.CloudID, &r.UserAccountID,
+			&r.State, &statusMsgJSON, &artifactsJSON, &metadataJSON, &createdAtStr, &updatedAtStr,
+		); err != nil {
+			return nil, err
+		}
+		if statusMsgJSON.Valid && statusMsgJSON.String != "" {
+			var msg a2a.Message
+			if err := json.Unmarshal([]byte(statusMsgJSON.String), &msg); err == nil {
+				r.StatusMessage = &msg
+			}
+		}
+		if artifactsJSON.Valid && artifactsJSON.String != "" {
+			_ = json.Unmarshal([]byte(artifactsJSON.String), &r.Artifacts)
+		}
+		if metadataJSON.Valid && metadataJSON.String != "" {
+			_ = json.Unmarshal([]byte(metadataJSON.String), &r.Metadata)
+		}
+		if createdAtStr.Valid {
+			r.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAtStr.String)
+		}
+		if updatedAtStr.Valid {
+			r.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAtStr.String)
+		}
+		results = append(results, &r)
+	}
+	return results, rows.Err()
+}
+
 // GetAuditLogScoped retrieves audit entries for taskID owned by scope.
 func (s *SQLiteStore) GetAuditLogScoped(ctx context.Context, scope Scope, taskID string) ([]*AuditRecord, error) {
 	if !scope.IsValid() {

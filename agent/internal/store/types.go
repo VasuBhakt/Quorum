@@ -66,6 +66,14 @@ type TaskRecord struct {
 	UpdatedAt      time.Time              `json:"updatedAt"`
 }
 
+// StatusMessageText safely extracts the plain text of StatusMessage if present.
+func (r *TaskRecord) StatusMessageText() string {
+	if r == nil || r.StatusMessage == nil || len(r.StatusMessage.Parts) == 0 {
+		return ""
+	}
+	return r.StatusMessage.Parts[0].Text
+}
+
 // ToA2ATask converts the persistent TaskRecord to the external A2A Task structure.
 func (r *TaskRecord) ToA2ATask() *a2a.Task {
 	return &a2a.Task{
