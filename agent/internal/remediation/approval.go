@@ -139,6 +139,7 @@ type Challenge struct {
 	ContextID            string
 	TaskID               string
 	ProposalHash         string
+	Proposal             Proposal
 	RequiredAdvisoryAcks []string
 	AcknowledgedAdvisory map[string]bool
 	CreatedAt            time.Time
@@ -200,6 +201,7 @@ func (s *ApprovalStore) IssueChallenge(
 		ContextID:            contextID,
 		TaskID:               taskID,
 		ProposalHash:         proposal.ProposalHash,
+		Proposal:             proposal,
 		RequiredAdvisoryAcks: append([]string(nil), proposal.AdvisoryAckRequired...),
 		AcknowledgedAdvisory: make(map[string]bool),
 		CreatedAt:            now,
