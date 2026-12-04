@@ -111,7 +111,7 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
   Done when: tests cover supported, plausible, unknown, a diagnostic-specialist failure (support drops to plausible), a deliberate telemetry/logs conflict, and runbook-assessor failure (diagnosis kept, remediation refused).
 - [x] **P3-03 Diagnosis object**
   Done when: output contains hypothesis, support level, evidence ids, conflicts, missing evidence.
-- [ ] **P3-04 Remediation proposal builder**
+- [x] **P3-04 Remediation proposal builder**
   Done when: a proposal is built only for `supported` diagnosis + successful applicable assessor + all blocking preconditions satisfied + simulated allow-listed action. Unknown advisory prerequisites require acknowledgement; unknown / unsatisfied blocking prerequisites and `plausible` / `unknown` diagnosis block proposal creation.
 - [ ] **P3-05 Approval flow** (ADR-012)
   Do: primary path is INPUT_REQUIRED in the same agent conversation. Resolve the caller from the app-user token and `/myself`, then require context-owner match. Parse exact typed ACK / APPROVE / REJECT commands. Bind single-use challenge to installation, cloud, user, context, task, proposal hash and expiry. The issue panel remains read-only for approval in v1. Resolve task continuation semantics from S4.
