@@ -126,9 +126,9 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
 
 ## Phase 4: Product surface and judge path (Tue 8 to Mon 14 Dec), gates G5 (10 Dec), Freeze (14 Dec)
 Spec: `docs/05-JUDGE-EXPERIENCE.md`.
-- [ ] **P4-01 Issue panel states**
+- [x] **P4-01 Issue panel states**
   Done when: panel renders empty, ready, running, partial, conflict, awaiting-approval, done, failed and agent-offline states with no placeholder text.
-- [ ] **P4-02 Evidence, diagnosis, remediation and audit views**
+- [x] **P4-02 Evidence, diagnosis, remediation and audit views**
   Done when: each finding links to its source; unknowns and conflicts are visible, not hidden.
 - [ ] **P4-03 Sample incident generator and reset**
   Done when: one click creates a real Jira issue with `metrics.csv`, `logs.jsonl`, `runbook.md` and `checks.json` plus matching sample state; Confluence is not required; reset is idempotent.
