@@ -67,16 +67,25 @@ type Finding struct {
 	CreatedAt     time.Time
 }
 
+// TelemetrySummary records measured pre/post error rates and version labels from metrics.csv.
+type TelemetrySummary struct {
+	PreMedianErrorRate  float64 `json:"preMedianErrorRate"`
+	PostMedianErrorRate float64 `json:"postMedianErrorRate"`
+	PreVersion          string  `json:"preVersion,omitempty"`
+	PostVersion         string  `json:"postVersion,omitempty"`
+}
+
 // Result encapsulates a specialist's health state, deterministic findings, and any explicit unknowns.
 type Result struct {
-	SpecialistID string
-	Role         Role
-	Health       HealthStatus
-	Duration     time.Duration
-	Findings     []Finding
-	Unknowns     []string
-	Error        string
-	Assessment   *RunbookAssessment `json:"assessment,omitempty"`
+	SpecialistID     string
+	Role             Role
+	Health           HealthStatus
+	Duration         time.Duration
+	Findings         []Finding
+	Unknowns         []string
+	Error            string
+	Assessment       *RunbookAssessment `json:"assessment,omitempty"`
+	TelemetryMetrics *TelemetrySummary  `json:"telemetryMetrics,omitempty"`
 }
 
 // Specialist is the uniform contract implemented by Telemetry, Logs, and Runbook Assessor.

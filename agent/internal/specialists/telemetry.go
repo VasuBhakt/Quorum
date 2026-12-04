@@ -176,6 +176,13 @@ func (s *TelemetrySpecialist) Investigate(ctx context.Context, input Input) (Res
 	postMedLat := median(postP95s)
 	preMAD := mad(preErrs, preMedErr)
 
+	res.TelemetryMetrics = &TelemetrySummary{
+		PreMedianErrorRate:  preMedErr,
+		PostMedianErrorRate: postMedErr,
+		PreVersion:          preRows[len(preRows)-1].Version,
+		PostVersion:         postRows[0].Version,
+	}
+
 	// Sustained elevation threshold: baseline median + max(configured delta, 3*MAD)
 	threshold := preMedErr + math.Max(s.cfg.MinErrorRateDelta, 3*preMAD)
 
