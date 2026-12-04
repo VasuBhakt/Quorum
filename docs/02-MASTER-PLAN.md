@@ -107,9 +107,9 @@ Spec: `docs/04-SPECIALISTS-AND-EVIDENCE.md`.
 ## Phase 3: Reasoning, approval, simulation (Tue 1 to Mon 7 Dec), gate G4
 - [x] **P3-01 Correlation engine rules R1 to R6** (`docs/04`)
   Done when: every rule has positive, negative and edge-case tests.
-- [ ] **P3-02 Quorum rule and conflict handling**
+- [x] **P3-02 Quorum rule and conflict handling**
   Done when: tests cover supported, plausible, unknown, a diagnostic-specialist failure (support drops to plausible), a deliberate telemetry/logs conflict, and runbook-assessor failure (diagnosis kept, remediation refused).
-- [ ] **P3-03 Diagnosis object**
+- [x] **P3-03 Diagnosis object**
   Done when: output contains hypothesis, support level, evidence ids, conflicts, missing evidence.
 - [ ] **P3-04 Remediation proposal builder**
   Done when: a proposal is built only for `supported` diagnosis + successful applicable assessor + all blocking preconditions satisfied + simulated allow-listed action. Unknown advisory prerequisites require acknowledgement; unknown / unsatisfied blocking prerequisites and `plausible` / `unknown` diagnosis block proposal creation.
