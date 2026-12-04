@@ -20,6 +20,11 @@ modules:
     - key: quorum-admin-page
       title: Quorum
       resource: admin-ui
+  jira:issuePanel:
+    - key: quorum-issue-panel
+      title: Quorum
+      icon: resource:agent-resources;icons/noun-conveyor-belt-8405324.svg
+      resource: issue-panel-ui
   trigger:
     - key: quorum-installed-trigger
       events:
@@ -34,6 +39,13 @@ modules:
       remote: quorum-remote
       route:
         path: /a2a/json-rpc
+      auth:
+        appUserToken:
+          enabled: true
+    - key: quorum-panel-api
+      remote: quorum-remote
+      route:
+        path: /api/panel
       auth:
         appUserToken:
           enabled: true
@@ -63,3 +75,5 @@ resources:
     path: resources
   - key: admin-ui
     path: resources/admin
+  - key: issue-panel-ui
+    path: resources/panel

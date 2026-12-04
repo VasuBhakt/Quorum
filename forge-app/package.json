@@ -5,6 +5,8 @@
   "private": true,
   "scripts": {
     "build:admin": "esbuild src/admin.js --bundle --minify --outfile=resources/admin/bundle.js",
+    "build:panel": "esbuild src/panel.js --bundle --minify --outfile=resources/panel/bundle.js",
+    "build": "npm run build:admin && npm run build:panel",
     "deploy": "forge deploy",
     "install": "forge install"
   },
