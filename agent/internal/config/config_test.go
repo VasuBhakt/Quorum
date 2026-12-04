@@ -95,6 +95,9 @@ func TestConfig_Defaults(t *testing.T) {
 	if cfg.ApprovalTTL != 15*time.Minute {
 		t.Errorf("expected default ApprovalTTL 15m, got %v", cfg.ApprovalTTL)
 	}
+	if cfg.SimulatedDefaultBeforeErrorRate != 0.079 || cfg.SimulatedDefaultAfterErrorRate != 0.004 || cfg.SimulatedPreviousVersionSuffix != "-prev" {
+		t.Errorf("unexpected simulated executor defaults: %+v", cfg)
+	}
 }
 
 func TestConfig_Overrides(t *testing.T) {

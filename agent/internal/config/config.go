@@ -125,47 +125,59 @@ type Config struct {
 
 	// ApprovalTTL is the validity duration of a single-use remediation approval challenge.
 	ApprovalTTL time.Duration
+
+	// SimulatedDefaultBeforeErrorRate is the fallback pre-rollback error rate when telemetry summary is unavailable.
+	SimulatedDefaultBeforeErrorRate float64
+
+	// SimulatedDefaultAfterErrorRate is the fallback post-rollback error rate when telemetry baseline is unavailable.
+	SimulatedDefaultAfterErrorRate float64
+
+	// SimulatedPreviousVersionSuffix is appended when no prior deployment version exists in telemetry.
+	SimulatedPreviousVersionSuffix string
 }
 
 // Load reads configuration from environment variables, falling back to sensible defaults.
 // It returns an error if any required variable has an invalid format.
 func Load() (*Config, error) {
 	cfg := &Config{
-		Port:                        getEnv("PORT", "3000"),
-		ForgeAppID:                  getEnv("FORGE_APP_ID", "ari:cloud:ecosystem::app/021e1d66-e13e-4268-b459-94af2a451069"),
-		JWKSURL:                     getEnv("FORGE_JWKS_URL", "https://forge.cdn.prod.atlassian-dev.net/.well-known/jwks.json"),
-		JWKSCacheTTL:                getDurationEnv("FORGE_JWKS_CACHE_TTL", 1*time.Hour),
-		HTTPClientTimeout:           getDurationEnv("HTTP_CLIENT_TIMEOUT", 10*time.Second),
-		SkipFITVerification:         getBoolEnv("SKIP_FIT_VERIFICATION", false),
-		DatabasePath:                getEnv("DATABASE_PATH", ""),
-		SSEKeepaliveInterval:        getDurationEnv("SSE_KEEPALIVE_INTERVAL", 15*time.Second),
-		SSESubscriberBufferSize:     getIntEnv("SSE_SUBSCRIBER_BUFFER_SIZE", 64),
-		MaxRequestBodyBytes:         getInt64Env("MAX_REQUEST_BODY_BYTES", 1048576),
-		MaxAttachmentBytes:          getInt64Env("MAX_ATTACHMENT_BYTES", 5242880),
-		RateLimitRPS:                getFloatEnv("RATE_LIMIT_RPS", 10.0),
-		RateLimitBurst:              getIntEnv("RATE_LIMIT_BURST", 20),
-		SpecialistTimeout:           getDurationEnv("SPECIALIST_TIMEOUT", 10*time.Second),
-		MaxConcurrentSpecialists:    getIntEnv("MAX_CONCURRENT_SPECIALISTS", 3),
-		TelemetryMinPreSamples:      getIntEnv("TELEMETRY_MIN_PRE_SAMPLES", 5),
-		TelemetryMinPostSamples:     getIntEnv("TELEMETRY_MIN_POST_SAMPLES", 5),
-		TelemetryMinErrorDelta:      getFloatEnv("TELEMETRY_MIN_ERROR_DELTA", 0.02),
-		TelemetryMinSustainedPoints: getIntEnv("TELEMETRY_MIN_SUSTAINED_POINTS", 3),
-		TelemetryPreWindow:          getDurationEnv("TELEMETRY_PRE_WINDOW", 60*time.Minute),
-		TelemetryPostWindow:         getDurationEnv("TELEMETRY_POST_WINDOW", 60*time.Minute),
-		LogsMinPostErrors:           getIntEnv("LOGS_MIN_POST_ERRORS", 5),
-		LogsMinSignatureCount:       getIntEnv("LOGS_MIN_SIGNATURE_COUNT", 3),
-		LogsMinShare:                getFloatEnv("LOGS_MIN_SHARE", 0.30),
-		LogsMaxMalformedLineSamples: getIntEnv("LOGS_MAX_MALFORMED_LINE_SAMPLES", 5),
-		LogsMaxMalformedRate:        getFloatEnv("LOGS_MAX_MALFORMED_RATE", 0.25),
-		RunbookBlockingChecks:       getCSVEnv("RUNBOOK_BLOCKING_CHECKS", "db-compatibility-check"),
-		RunbookAdvisoryChecks:       getCSVEnv("RUNBOOK_ADVISORY_CHECKS", "notify-db-owner-notice"),
-		RunbookAllowedActions:       getCSVEnv("RUNBOOK_ALLOWED_ACTIONS", "rollback,mitigation"),
-		FaultInjectTelemetry:        strings.ToLower(strings.TrimSpace(getEnv("FAULT_INJECT_TELEMETRY", ""))),
-		FaultInjectLogs:             strings.ToLower(strings.TrimSpace(getEnv("FAULT_INJECT_LOGS", ""))),
-		FaultInjectRunbook:          strings.ToLower(strings.TrimSpace(getEnv("FAULT_INJECT_RUNBOOK", ""))),
-		FaultInjectSlowDelay:        getDurationEnv("FAULT_INJECT_SLOW_DELAY", 2*time.Second),
-		CorrelationOnsetTolerance:   getDurationEnv("CORRELATION_ONSET_TOLERANCE", 10*time.Minute),
-		ApprovalTTL:                 getDurationEnv("APPROVAL_TTL", 15*time.Minute),
+		Port:                            getEnv("PORT", "3000"),
+		ForgeAppID:                      getEnv("FORGE_APP_ID", "ari:cloud:ecosystem::app/021e1d66-e13e-4268-b459-94af2a451069"),
+		JWKSURL:                         getEnv("FORGE_JWKS_URL", "https://forge.cdn.prod.atlassian-dev.net/.well-known/jwks.json"),
+		JWKSCacheTTL:                    getDurationEnv("FORGE_JWKS_CACHE_TTL", 1*time.Hour),
+		HTTPClientTimeout:               getDurationEnv("HTTP_CLIENT_TIMEOUT", 10*time.Second),
+		SkipFITVerification:             getBoolEnv("SKIP_FIT_VERIFICATION", false),
+		DatabasePath:                    getEnv("DATABASE_PATH", ""),
+		SSEKeepaliveInterval:            getDurationEnv("SSE_KEEPALIVE_INTERVAL", 15*time.Second),
+		SSESubscriberBufferSize:         getIntEnv("SSE_SUBSCRIBER_BUFFER_SIZE", 64),
+		MaxRequestBodyBytes:             getInt64Env("MAX_REQUEST_BODY_BYTES", 1048576),
+		MaxAttachmentBytes:              getInt64Env("MAX_ATTACHMENT_BYTES", 5242880),
+		RateLimitRPS:                    getFloatEnv("RATE_LIMIT_RPS", 10.0),
+		RateLimitBurst:                  getIntEnv("RATE_LIMIT_BURST", 20),
+		SpecialistTimeout:               getDurationEnv("SPECIALIST_TIMEOUT", 10*time.Second),
+		MaxConcurrentSpecialists:        getIntEnv("MAX_CONCURRENT_SPECIALISTS", 3),
+		TelemetryMinPreSamples:          getIntEnv("TELEMETRY_MIN_PRE_SAMPLES", 5),
+		TelemetryMinPostSamples:         getIntEnv("TELEMETRY_MIN_POST_SAMPLES", 5),
+		TelemetryMinErrorDelta:          getFloatEnv("TELEMETRY_MIN_ERROR_DELTA", 0.02),
+		TelemetryMinSustainedPoints:     getIntEnv("TELEMETRY_MIN_SUSTAINED_POINTS", 3),
+		TelemetryPreWindow:              getDurationEnv("TELEMETRY_PRE_WINDOW", 60*time.Minute),
+		TelemetryPostWindow:             getDurationEnv("TELEMETRY_POST_WINDOW", 60*time.Minute),
+		LogsMinPostErrors:               getIntEnv("LOGS_MIN_POST_ERRORS", 5),
+		LogsMinSignatureCount:           getIntEnv("LOGS_MIN_SIGNATURE_COUNT", 3),
+		LogsMinShare:                    getFloatEnv("LOGS_MIN_SHARE", 0.30),
+		LogsMaxMalformedLineSamples:     getIntEnv("LOGS_MAX_MALFORMED_LINE_SAMPLES", 5),
+		LogsMaxMalformedRate:            getFloatEnv("LOGS_MAX_MALFORMED_RATE", 0.25),
+		RunbookBlockingChecks:           getCSVEnv("RUNBOOK_BLOCKING_CHECKS", "db-compatibility-check"),
+		RunbookAdvisoryChecks:           getCSVEnv("RUNBOOK_ADVISORY_CHECKS", "notify-db-owner-notice"),
+		RunbookAllowedActions:           getCSVEnv("RUNBOOK_ALLOWED_ACTIONS", "rollback,mitigation"),
+		FaultInjectTelemetry:            strings.ToLower(strings.TrimSpace(getEnv("FAULT_INJECT_TELEMETRY", ""))),
+		FaultInjectLogs:                 strings.ToLower(strings.TrimSpace(getEnv("FAULT_INJECT_LOGS", ""))),
+		FaultInjectRunbook:              strings.ToLower(strings.TrimSpace(getEnv("FAULT_INJECT_RUNBOOK", ""))),
+		FaultInjectSlowDelay:            getDurationEnv("FAULT_INJECT_SLOW_DELAY", 2*time.Second),
+		CorrelationOnsetTolerance:       getDurationEnv("CORRELATION_ONSET_TOLERANCE", 10*time.Minute),
+		ApprovalTTL:                     getDurationEnv("APPROVAL_TTL", 15*time.Minute),
+		SimulatedDefaultBeforeErrorRate: getFloatEnv("SIMULATED_DEFAULT_BEFORE_ERROR_RATE", 0.079),
+		SimulatedDefaultAfterErrorRate:  getFloatEnv("SIMULATED_DEFAULT_AFTER_ERROR_RATE", 0.004),
+		SimulatedPreviousVersionSuffix:  getEnv("SIMULATED_PREVIOUS_VERSION_SUFFIX", "-prev"),
 	}
 
 	if cfg.Port == "" {
