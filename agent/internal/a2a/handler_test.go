@@ -1317,3 +1317,74 @@ func TestIdempotency_SendStreamingMessageReplayDispatchesNothingNew(t *testing.T
 		t.Fatalf("expected terminal replay to emit single COMPLETED Task snapshot, got %+v", events3)
 	}
 }
+
+func TestHandler_SanitizesPanelSnapshotFromOutboundA2A(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	task := &a2a.Task{
+		ID:        "task-panel-strip",
+		ContextID: "ctx-panel-strip",
+		Status: a2a.TaskStatus{
+			State:   a2a.TaskStateInputRequired,
+			Message: a2a.MakeMessage("ROLE_AGENT", "Approve?", "task-panel-strip", "ctx-panel-strip"),
+		},
+		Metadata: map[string]interface{}{
+			"issueKey":      "ITO-9642",
+			"proposalHash":  "abc123",
+			"panelSnapshot": map[string]interface{}{"findings": []string{"ev-1"}},
+		},
+	}
+	store.SaveTask(task)
+
+	// 1. GetTask must strip internal panelSnapshot while preserving public metadata
+	reqGet := `{"jsonrpc":"2.0","id":1,"method":"GetTask","params":{"id":"task-panel-strip"}}`
+	wGet := httptest.NewRecorder()
+	handler.ServeHTTP(wGet, httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(reqGet)))
+	respGet := decodeResponse(t, wGet.Body)
+	rawBytes, _ := json.Marshal(respGet.Result)
+	if strings.Contains(string(rawBytes), "panelSnapshot") {
+		t.Fatalf("expected GetTask response to omit internal panelSnapshot, got: %s", string(rawBytes))
+	}
+	if !strings.Contains(string(rawBytes), "ITO-9642") || !strings.Contains(string(rawBytes), "abc123") {
+		t.Fatalf("expected GetTask response to preserve issueKey/proposalHash, got: %s", string(rawBytes))
+	}
+
+	// 2. Resuming INPUT_REQUIRED via SendStreamingMessage must also omit panelSnapshot on initial Task snapshot
+	handler.SetStreamRunner(func(_ context.Context, taskID, contextID string, _ a2a.InboundMessageParams, publish func(a2a.StreamResponse)) {
+		done := a2a.MakeMessage("ROLE_AGENT", "Approved", taskID, contextID)
+		_, _ = store.UpdateStatus(taskID, a2a.TaskStateCompleted, done)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    taskID,
+				ContextID: contextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateCompleted, Message: done},
+			},
+		})
+	})
+
+	reqStream := `{
+		"jsonrpc":"2.0",
+		"id":2,
+		"method":"SendStreamingMessage",
+		"params":{
+			"message":{
+				"messageId":"msg-approve-strip",
+				"contextId":"ctx-panel-strip",
+				"role":"ROLE_USER",
+				"parts":[{"text":"APPROVE CONFIRM-123456"}]
+			}
+		}
+	}`
+	wStream := newSyncSSEWriter(nil)
+	handler.ServeHTTP(wStream, httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(reqStream)))
+	if strings.Contains(wStream.BodyString(), "panelSnapshot") {
+		t.Fatalf("expected resumed SSE stream to omit internal panelSnapshot, got: %s", wStream.BodyString())
+	}
+
+	// 3. Underlying store must still retain panelSnapshot for GET /api/panel
+	stored, ok := store.GetTask("task-panel-strip")
+	if !ok || stored.Metadata["panelSnapshot"] == nil {
+		t.Fatalf("expected backing store to retain panelSnapshot")
+	}
+}

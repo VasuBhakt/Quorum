@@ -86,6 +86,7 @@ func WriteJSONRPCResponse(w http.ResponseWriter, id interface{}, result interfac
 
 // WriteJSONRPCError writes a standard JSON-RPC 2.0 error response envelope with the specified code and message.
 func WriteJSONRPCError(w http.ResponseWriter, id interface{}, code int, message string) {
+	log.Printf("[A2A ERR] id=%v code=%d message=%s", id, code, message)
 	w.Header().Set("Content-Type", "application/json")
 	resp := JSONRPCResponse{
 		JSONRPC: "2.0",
@@ -153,6 +154,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // Dispatch routes the validated JSON-RPC request to the appropriate method handler.
 func (h *Handler) Dispatch(w http.ResponseWriter, r *http.Request, req *JSONRPCRequest) {
+	log.Printf("[A2A DISPATCH] method=%s id=%v", req.Method, req.ID)
 	switch req.Method {
 	case MethodSendStreamingMessage:
 		h.handleSendStreamingMessage(w, r, req)
@@ -264,10 +266,11 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 	// 4. Create initial TASK_STATE_SUBMITTED snapshot (AGENTS.md Rule 4) unless resuming an
 	// active TASK_STATE_INPUT_REQUIRED task (whose state & metadata must be preserved).
 	resumingInputRequired := hasActive && activeTask.Status.State == TaskStateInputRequired
+	log.Printf("[A2A STREAM] taskId=%s contextId=%s resumingInputRequired=%v", taskID, contextID, resumingInputRequired)
 	var sub *subscriber
 	if resumingInputRequired {
 		sub = h.broker.SubscribeNew(taskID)
-		h.broker.Publish(taskID, StreamResponse{Task: activeTask})
+		h.broker.Publish(taskID, StreamResponse{Task: sanitizeOutboundTask(activeTask)})
 	} else {
 		initialTask := &Task{
 			ID:        taskID,
@@ -505,7 +508,7 @@ func (h *Handler) handleSendMessage(w http.ResponseWriter, r *http.Request, req 
 	finalTask, _ := h.store.UpdateStatus(taskID, TaskStateCompleted, completedMsg)
 
 	// Return exactly one Task per message (AGENTS.md Rule 5)
-	WriteJSONRPCResponse(w, req.ID, StreamResponse{Task: finalTask})
+	WriteJSONRPCResponse(w, req.ID, StreamResponse{Task: sanitizeOutboundTask(finalTask)})
 }
 
 // handleGetTask retrieves the current persisted snapshot of a task by ID.
@@ -533,7 +536,7 @@ func (h *Handler) handleGetTask(w http.ResponseWriter, r *http.Request, req *JSO
 		return
 	}
 
-	WriteJSONRPCResponse(w, req.ID, task)
+	WriteJSONRPCResponse(w, req.ID, sanitizeOutboundTask(task))
 }
 
 // handleCancelTask transitions an active task to TASK_STATE_CANCELED.
@@ -581,7 +584,31 @@ func (h *Handler) handleCancelTask(w http.ResponseWriter, r *http.Request, req *
 		},
 	})
 
-	WriteJSONRPCResponse(w, req.ID, task)
+	WriteJSONRPCResponse(w, req.ID, sanitizeOutboundTask(task))
+}
+
+// sanitizeOutboundTask returns a shallow copy of t whose Metadata omits internal-only
+// keys (such as panelSnapshot) before serializing over A2A JSON-RPC or SSE.
+func sanitizeOutboundTask(t *Task) *Task {
+	if t == nil {
+		return nil
+	}
+	cp := *t
+	if len(t.Metadata) > 0 {
+		cleanMeta := make(map[string]interface{}, len(t.Metadata))
+		for k, v := range t.Metadata {
+			if k == "panelSnapshot" {
+				continue
+			}
+			cleanMeta[k] = v
+		}
+		if len(cleanMeta) > 0 {
+			cp.Metadata = cleanMeta
+		} else {
+			cp.Metadata = nil
+		}
+	}
+	return &cp
 }
 
 // handleSubscribeToTask re-attaches to the event stream of an active task.
@@ -629,7 +656,7 @@ func (h *Handler) handleSubscribeToTask(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	_ = h.broker.StreamToHTTP(w, r, req.ID, taskID, task, history, sub)
+	_ = h.broker.StreamToHTTP(w, r, req.ID, taskID, sanitizeOutboundTask(task), history, sub)
 }
 
 // requiresGateApproval parses input text words to determine if the user explicitly requested
@@ -728,7 +755,7 @@ func (h *Handler) replayIdempotentStream(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if IsTerminal(existingTask.Status.State) {
-		_ = h.broker.StreamToHTTP(w, r, rpcID, existingTask.ID, existingTask, nil, nil)
+		_ = h.broker.StreamToHTTP(w, r, rpcID, existingTask.ID, sanitizeOutboundTask(existingTask), nil, nil)
 		return
 	}
 	task, history, sub, err := h.broker.SubscribeExisting(existingTask.ID)
@@ -736,5 +763,5 @@ func (h *Handler) replayIdempotentStream(w http.ResponseWriter, r *http.Request,
 		WriteJSONRPCError(w, rpcID, ErrCodeInternalError, err.Error())
 		return
 	}
-	_ = h.broker.StreamToHTTP(w, r, rpcID, existingTask.ID, task, history, sub)
+	_ = h.broker.StreamToHTTP(w, r, rpcID, existingTask.ID, sanitizeOutboundTask(task), history, sub)
 }

@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"strings"
 	"sync"
@@ -97,16 +98,19 @@ func (r *InvestigationRunner) savePanelSnapshot(taskID string, mutate func(snap 
 	if !found {
 		return
 	}
-	if t.Metadata == nil {
-		t.Metadata = make(map[string]interface{})
+	newMeta := make(map[string]interface{}, len(t.Metadata)+1)
+	for k, v := range t.Metadata {
+		newMeta[k] = v
 	}
-	snap, _ := t.Metadata["panelSnapshot"].(map[string]interface{})
-	if snap == nil {
-		snap = make(map[string]interface{})
+	existingSnap, _ := newMeta["panelSnapshot"].(map[string]interface{})
+	snap := make(map[string]interface{}, len(existingSnap)+1)
+	for k, v := range existingSnap {
+		snap[k] = v
 	}
 	mutate(snap)
 	snap["updatedAt"] = time.Now().UTC().Format(time.RFC3339)
-	t.Metadata["panelSnapshot"] = snap
+	newMeta["panelSnapshot"] = snap
+	t.Metadata = newMeta
 	r.store.SaveTask(t)
 }
 
@@ -457,6 +461,7 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 		CommandText:    cmdText,
 	})
 	if err != nil {
+		log.Printf("[APPROVAL REJECT] taskId=%s contextId=%s err=%v", task.ID, task.ContextID, err)
 		switch {
 		case errors.Is(err, remediation.ErrInvalidCommand),
 			errors.Is(err, remediation.ErrInvalidCode),
@@ -486,6 +491,7 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 	}
 
 	if ch.Decision == "ack_recorded" {
+		log.Printf("[APPROVAL ACK] taskId=%s contextId=%s code=%s", task.ID, task.ContextID, ch.Code)
 		ackMsg := a2a.MakeMessage("ROLE_AGENT", fmt.Sprintf("Advisory acknowledgement recorded. Send `APPROVE %s` to continue.", ch.Code), task.ID, task.ContextID)
 		_, _ = r.store.UpdateStatus(task.ID, a2a.TaskStateInputRequired, ackMsg)
 		publish(a2a.StreamResponse{
@@ -499,6 +505,7 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 	}
 
 	if ch.Decision == "rejected" {
+		log.Printf("[APPROVAL DECLINED] taskId=%s contextId=%s code=%s", task.ID, task.ContextID, ch.Code)
 		r.savePanelSnapshot(task.ID, func(snap map[string]interface{}) {
 			snap["failureReason"] = "Remediation proposal rejected by context owner; no action executed."
 		})
@@ -518,6 +525,7 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 		return
 	}
 
+	log.Printf("[APPROVAL ACCEPTED] taskId=%s contextId=%s code=%s action=%s", task.ID, task.ContextID, ch.Code, ch.Proposal.Action)
 	r.recordAudit(ctx, task.ID, task.ContextID, AuditEventApproval, userID, map[string]interface{}{
 		"approverUserAccountId": userID,
 		"installationId":        instID,
