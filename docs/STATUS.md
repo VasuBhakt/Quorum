@@ -1,10 +1,10 @@
 # STATUS — current project state
 
-**Last updated:** 2026-11-28  
-**Current phase:** Phase 2 — specialists and evidence  
-**Next milestone:** Gate G2 (two specialists concurrent with isolated failure) & Gate G3 (three specialists on real inputs)  
+**Last updated:** 2026-12-05  
+**Current phase:** Phase 4 — product surface and judge path  
+**Next milestone:** P4-03 Sample incident generator and reset & Gate G5 (10 Dec)  
 **Fallback active:** No  
-**Implementation status:** Phase 1 complete and Gate G1 passed; Phase 2 deterministic specialists in progress.
+**Implementation status:** Gates G0–G4 passed; P4-01, P4-02, and P4-02b (native UI Kit migration) complete; ready for P4-03.
 
 > Update this file after every implementation task. The plan is not evidence of completion.
 
@@ -26,6 +26,7 @@
 
 | Date | Task ID | Result | Evidence / command | Notes |
 |---|---|---|---|---|
+| 2026-12-05 | P4-02b | Migrated `jira:issuePanel` & `jira:adminPage` to Forge UI Kit (`render: native`, ADR-004) | `npm.cmd run build` (`admin.check.js` 10.4kb, `panel.check.js` 33.0kb), `go vet ./...`, `go test -count=1 ./...` (11 pkgs) passing; `forge lint` / `forge deploy` / `forge install --upgrade` `[HUMAN]` pending | Diagnosed Custom UI skeleton timeout (`TimeoutError: Handshake timeout`) as `ERR_NAME_NOT_RESOLVED` on `*.cdn.prod.atlassian-dev.net`. Added `@forge/react` + `react@^18.2.0`, wrote native UI Kit views (`forge-app/src/frontend/panel.jsx`, `admin.jsx`) with `useProductContext` + `invokeRemote`, updated `forge-app/manifest.yml` (`render: native`, removed `content.styles` CSP), removed legacy `resources/admin` and `resources/panel`, and accepted `ADR-004`. |
 | 2026-12-04 | P4-01, P4-02 | Jira Issue Panel (`jira:issuePanel` + `GET /api/panel`) & dynamic executor cleanup | `go vet ./...`, `go run ./agent/cmd/e2e`, `go test -count=1 ./...` (11 pkgs), `npm run build:panel` passing; `forge lint` not run (requires human terminal) | Replaced hardcoded fallback metrics in `executor.go` with measured telemetry + `SIMULATED_DEFAULT_*` config and `[UUID]`/`[IP]` Rovo tag escaping. Added `store.ListTasksScoped`, `panel.Handler` (`GET /api/panel` under FIT + `/myself` security middleware), `panelSnapshot` persistence, and Forge Custom UI (`forge-app/src/panel.js`, `resources/panel/index.html`, `manifest.yml`) covering all 10+ UI states, source-linked findings, visible unknowns/conflicts, read-only approval view, and audit timeline. |
 | 2026-12-04 | P3-08 | Headless end-to-end verification runner (`agent/cmd/e2e`) | `go run ./agent/cmd/e2e`, `go vet ./...`, & `go test -race -count=1 ./...` passing | Created `agent/cmd/e2e/main.go` and `make e2e` target. Exercises full SSE investigation -> `TASK_STATE_INPUT_REQUIRED` -> plain-language bypass rejection -> typed `APPROVE CONFIRM-... ACK ...` -> simulated rollback -> `GetTask=TASK_STATE_COMPLETED` -> 13-entry SQLite audit timeline check (supports both in-process SQLite+fixtures and `-url` external targets). Ready for Gate G4 `[HUMAN]` check. |
 | 2026-12-04 | P3-07 | Append-only tenant/user-scoped audit timeline | `go vet ./...` & `go test -race -count=1 ./...` passing | Created `agent/internal/orchestrator/audit.go` + `audit_test.go`, wired `AuditSink` into `InvestigationRunner` (`stream_runner.go`), and bridged to `store.Store.AppendAudit` in `main.go`. Records `assignment`, `dispatch`, each `finding`, `diagnosis`, `proposal`, `approval`/`rejection` (with `userAccountId`, `installationId`, `cloudId`), simulated `action`, and `outcome`, verified with scoped `GetAuditLogScoped` and cross-user denial. |
@@ -68,6 +69,7 @@
 ## Human actions needed
 
 - [ ] Create / confirm Atlassian developer site and Forge CLI login.
+- [ ] Run `forge lint` and `forge deploy` (and `forge install --upgrade --site one-atlas-rixp.atlassian.net --product jira --environment development --non-interactive` if scopes/permissions changed) from `forge-app/` to publish the `P4-02b` native UI Kit panels.
 - [ ] Confirm access to Codegeist demo / judge-like site if available.
 - [ ] Prepare a second Atlassian site and a non-contributor user for install tests.
 - [ ] Identify a free, no-card hosting candidate and start uptime test.
@@ -81,7 +83,6 @@ None confirmed yet. Platform feasibility remains unproven until G0 evidence exis
 
 - ADR-001: exact context retrieval behavior, resolve from S2.
 - ADR-005: host and durable state, resolve from S5 / final G0.
-- ADR-004: UI implementation approach, no later than Phase 4.
 - ADR-009: public repository / license, human decision before publication.
 - ADR-012: INPUT_REQUIRED continuation and approval behavior, resolve from S4.
 - ADR-014: install / reinstall lifecycle behavior, resolve from S8.

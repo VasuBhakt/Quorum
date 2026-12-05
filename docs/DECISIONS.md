@@ -25,10 +25,10 @@ Format: ID, status, date, decision, reason and consequences. Do not delete an AD
 
 ## ADR-004 — UI approach
 
-**Status:** Proposed; settle by start of Phase 4.  
-**Decision:** Use the lowest-risk Forge UI that can show a polished evidence timeline, state, recovery gates and audit. A Custom UI issue panel is preferred only if the setup/build risk is proven manageable.  
-**Reason:** Design and presentation are material judging criteria.  
-**Consequences:** The panel is read-only for evidence and state in v1; approval takes place in the same Rovo Chat context.
+**Status:** Accepted (5 Dec 2026, resolves P4-02b).  
+**Decision:** Use Forge **UI Kit (`render: native` with `@forge/react` and `@forge/bridge` `invokeRemote`)** for both `jira:issuePanel` and `jira:adminPage`. Do not use Custom UI iframes in v1.  
+**Reason:** Live Jira testing showed Custom UI iframes depend on dynamic `*.cdn.prod.atlassian-dev.net` hostnames that failed DNS resolution (`ERR_NAME_NOT_RESOLVED` -> 20s iframe bridge handshake timeout). Native UI Kit renders directly inside Jira's DOM with zero external CDN iframe dependency while supporting tabs, tables, lozenges, section messages, source links, and live remote polling.  
+**Consequences:** The panel remains strictly read-only for evidence, state, recovery gates, and audit in v1; approval takes place in the same Rovo Chat context. Removed `permissions.content.styles` (`unsafe-inline`) from `forge-app/manifest.yml`.
 
 ## ADR-005 — Hosting and persistence
 
