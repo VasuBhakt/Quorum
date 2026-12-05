@@ -670,22 +670,75 @@ func (r *InvestigationRunner) resolveAndPersistIssueKey(taskID, contextID string
 }
 
 func extractIssueKey(params a2a.InboundMessageParams) string {
+	// 1. Check explicit key fields in parts, message metadata, and top-level metadata
 	for _, p := range params.Message.Parts {
-		if p.Data != nil {
-			if k, ok := p.Data["issueKey"].(string); ok && strings.TrimSpace(k) != "" {
-				return strings.TrimSpace(k)
-			}
-			if k, ok := p.Data["key"].(string); ok && strings.TrimSpace(k) != "" {
-				return strings.TrimSpace(k)
-			}
+		if k := findKeyInMap(p.Data); k != "" {
+			return k
+		}
+		if k := findKeyInMap(p.Metadata); k != "" {
+			return k
 		}
 		if m := reJiraIssueKey.FindStringSubmatch(p.Text); len(m) == 2 {
 			return m[1]
 		}
 	}
-	if params.Metadata != nil {
-		if k, ok := params.Metadata["issueKey"].(string); ok && strings.TrimSpace(k) != "" {
-			return strings.TrimSpace(k)
+	if k := findKeyInMap(params.Message.Metadata); k != "" {
+		return k
+	}
+	if k := findKeyInMap(params.Metadata); k != "" {
+		return k
+	}
+
+	// 2. Fallback: scan any nested string values (e.g. Jira browse URLs inside Agent session metadata)
+	if k := scanNestedIssueKey(params.Metadata); k != "" {
+		return k
+	}
+	if k := scanNestedIssueKey(params.Message.Metadata); k != "" {
+		return k
+	}
+	for _, p := range params.Message.Parts {
+		if k := scanNestedIssueKey(p.Data); k != "" {
+			return k
+		}
+		if k := scanNestedIssueKey(p.Metadata); k != "" {
+			return k
+		}
+	}
+	return ""
+}
+
+func findKeyInMap(m map[string]interface{}) string {
+	if m == nil {
+		return ""
+	}
+	for _, field := range []string{"issueKey", "workItemKey", "key", "issueId", "workItemId", "entityId"} {
+		if v, ok := m[field].(string); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func scanNestedIssueKey(v interface{}) string {
+	switch val := v.(type) {
+	case string:
+		if m := reJiraIssueKey.FindStringSubmatch(val); len(m) == 2 {
+			return m[1]
+		}
+	case map[string]interface{}:
+		if k := findKeyInMap(val); k != "" {
+			return k
+		}
+		for _, child := range val {
+			if k := scanNestedIssueKey(child); k != "" {
+				return k
+			}
+		}
+	case []interface{}:
+		for _, child := range val {
+			if k := scanNestedIssueKey(child); k != "" {
+				return k
+			}
 		}
 	}
 	return ""

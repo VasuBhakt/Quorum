@@ -379,3 +379,43 @@ func TestInvestigationRunner_ApprovalGate_INPUT_REQUIRED(t *testing.T) {
 		}
 	}
 }
+
+func TestInvestigationRunner_AgentSessionNestedIssueKey(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+	sup := orchestrator.NewSupervisor(orchestrator.SupervisorConfig{PerSpecialistTimeout: 2 * time.Second, MaxConcurrent: 3})
+	specs := []specialists.Specialist{
+		specialists.NewTelemetrySpecialist(specialists.DefaultTelemetryConfig()),
+		specialists.NewLogsSpecialist(specialists.DefaultLogsConfig()),
+		specialists.NewRunbookSpecialist(specialists.DefaultRunbookConfig()),
+	}
+
+	fixtureDir := filepath.Join("..", "..", "..", "fixtures", "default")
+	provider := inputs.NewFixtureAdapter(fixtureDir, 5*1024*1024)
+	runner := orchestrator.NewInvestigationRunner(store, sup, specs, nil, provider)
+	handler.SetStreamRunner(runner.Run)
+
+	// Simulate Agent session invocation where issue key is inside nested metadata URL rather than text
+	reqBytes, _ := json.Marshal(map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      "rpc-sess-1",
+		"method":  "SendStreamingMessage",
+		"params": map[string]interface{}{
+			"message": map[string]interface{}{
+				"messageId": "m-sess-1",
+				"role":      "ROLE_USER",
+				"parts":     []map[string]string{{"text": "Investigate assigned work item"}},
+				"metadata": map[string]interface{}{
+					"workItem": map[string]interface{}{
+						"url": "https://one-atlas-rixp.atlassian.net/browse/ITO-9642",
+					},
+				},
+			},
+		},
+	})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewReader(reqBytes)))
+	if !strings.Contains(rec.Body.String(), "ITO-9642") {
+		t.Fatalf("expected nested issueKey ITO-9642 extracted into brief, got:\n%s", rec.Body.String())
+	}
+}
