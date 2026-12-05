@@ -46,8 +46,6 @@ modules:
           enabled: true
     - key: quorum-panel-api
       remote: quorum-remote
-      route:
-        path: /api/panel
       auth:
         appUserToken:
           enabled: true
@@ -72,6 +70,9 @@ permissions:
     - read:jira-work
     - read:jira-user
     - read:app-user-token
+  content:
+    styles:
+      - 'unsafe-inline'
 resources:
   - key: agent-resources
     path: resources

@@ -117,7 +117,7 @@ function renderEvidenceTab(data) {
 
   html += `<div class="card"><h3>Source-Linked Findings (${findings.length})</h3>`;
   if (findings.length === 0) {
-    html += `<p style="margin:0;color:#5e6c84;">No verified findings recorded for this task yet.</p>`;
+    html += `<p class="muted">No verified findings recorded for this task yet.</p>`;
   } else {
     html += `<table><thead><tr><th>Evidence ID</th><th>Support</th><th>Source &amp; Locator</th><th>Claim</th></tr></thead><tbody>`;
     for (const f of findings) {
@@ -181,7 +181,7 @@ function renderRemediationTab(data) {
 function renderAuditTab(data) {
   const audit = data.audit || [];
   if (audit.length === 0) {
-    return `<div class="card"><h3>Audit Timeline</h3><p style="margin:0;color:#5e6c84;">No immutable audit records logged for this task yet.</p></div>`;
+    return `<div class="card"><h3>Audit Timeline</h3><p class="muted">No immutable audit records logged for this task yet.</p></div>`;
   }
   const rows = audit.map((a) => `<tr><td><code>${esc(a.eventType)}</code></td><td><code>${esc(a.actorId)}</code></td><td><code>${esc(a.createdAt || '')}</code></td></tr>`).join('');
   return `<div class="card"><h3>Append-Only Audit Timeline (${audit.length})</h3><table><thead><tr><th>Stage</th><th>Actor</th><th>Timestamp</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -246,6 +246,17 @@ async function fetchPanelState() {
   }
 }
 
+async function initPanel() {
+  try {
+    if (view?.theme?.enable) {
+      await view.theme.enable();
+    }
+  } catch (_err) {
+    // Theme API optional outside Jira dark/light containers
+  }
+  await fetchPanelState();
+}
+
 document.querySelectorAll('.tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     currentTab = btn.dataset.tab;
@@ -257,5 +268,5 @@ document.querySelectorAll('.tab').forEach((btn) => {
 });
 
 document.getElementById('refresh-btn').addEventListener('click', fetchPanelState);
-fetchPanelState();
+initPanel();
 
