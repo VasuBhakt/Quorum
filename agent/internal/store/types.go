@@ -143,3 +143,19 @@ type InstallationRecord struct {
 	InstalledAt     time.Time  `json:"installedAt"`
 	UninstalledAt   *time.Time `json:"uninstalledAt,omitempty"`
 }
+
+// SampleRecord tracks a caller's provisioned sample Jira incident and its simulated
+// environment state for P4-03 idempotent sample loading and reset.
+type SampleRecord struct {
+	InstallationID   string    `json:"installationId"`
+	CloudID          string    `json:"cloudId"`
+	UserAccountID    string    `json:"userAccountId"`
+	ProjectKey       string    `json:"projectKey"`
+	IssueKey         string    `json:"issueKey"`
+	IssueID          string    `json:"issueId"`
+	Service          string    `json:"service"`
+	ActiveDeployment string    `json:"activeDeployment"`
+	EnvironmentState string    `json:"environmentState"`
+	ResetAt          time.Time `json:"resetAt,omitempty"`
+	UpdatedAt        time.Time `json:"updatedAt"`
+}

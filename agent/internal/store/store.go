@@ -52,6 +52,10 @@ type Store interface {
 	GetInstallation(ctx context.Context, installationID string) (*InstallationRecord, error)
 	MarkUninstalled(ctx context.Context, installationID string) error
 
+	// Scoped sample incident generator & reset state (P4-03)
+	UpsertSampleScoped(ctx context.Context, scope Scope, rec *SampleRecord) error
+	GetSampleScoped(ctx context.Context, scope Scope) (*SampleRecord, error)
+
 	// Lifecycle
 	Close() error
 }

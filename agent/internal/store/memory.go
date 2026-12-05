@@ -20,6 +20,7 @@ type MemoryStore struct {
 	audits        []*AuditRecord
 	msgKeys       map[string]string
 	installations map[string]*InstallationRecord
+	samples       map[string]*SampleRecord
 }
 
 // NewMemoryStore creates a new initialized in-memory store.
@@ -30,6 +31,7 @@ func NewMemoryStore() *MemoryStore {
 		audits:        make([]*AuditRecord, 0),
 		msgKeys:       make(map[string]string),
 		installations: make(map[string]*InstallationRecord),
+		samples:       make(map[string]*SampleRecord),
 	}
 }
 
@@ -455,6 +457,43 @@ func (s *MemoryStore) MarkUninstalled(ctx context.Context, installationID string
 	rec.Active = false
 	rec.UninstalledAt = &now
 	return nil
+}
+
+func sampleScopeKey(scope Scope) string {
+	return fmt.Sprintf("%s|%s|%s", scope.InstallationID, scope.CloudID, scope.UserAccountID)
+}
+
+// UpsertSampleScoped stores or updates the caller's sample incident record in memory.
+func (s *MemoryStore) UpsertSampleScoped(ctx context.Context, scope Scope, rec *SampleRecord) error {
+	if !scope.IsValid() {
+		return ErrTenantMismatch
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	copyRec := *rec
+	copyRec.InstallationID = scope.InstallationID
+	copyRec.CloudID = scope.CloudID
+	copyRec.UserAccountID = scope.UserAccountID
+	copyRec.UpdatedAt = time.Now().UTC()
+	s.samples[sampleScopeKey(scope)] = &copyRec
+	return nil
+}
+
+// GetSampleScoped returns the caller's persisted sample incident record from memory.
+func (s *MemoryStore) GetSampleScoped(ctx context.Context, scope Scope) (*SampleRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	rec, exists := s.samples[sampleScopeKey(scope)]
+	if !exists {
+		return nil, ErrNotFound
+	}
+	copyRec := *rec
+	return &copyRec, nil
 }
 
 // Close is a no-op for in-memory storage.

@@ -116,6 +116,21 @@ func (s *SQLiteStore) migrate(ctx context.Context) error {
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_installations_cloud ON installations(cloud_id);
+
+	CREATE TABLE IF NOT EXISTS sample_incidents (
+		installation_id TEXT NOT NULL,
+		cloud_id TEXT NOT NULL,
+		user_account_id TEXT NOT NULL,
+		project_key TEXT NOT NULL,
+		issue_key TEXT NOT NULL,
+		issue_id TEXT,
+		service TEXT NOT NULL,
+		active_deployment TEXT NOT NULL,
+		environment_state TEXT NOT NULL,
+		reset_at DATETIME,
+		updated_at DATETIME NOT NULL,
+		PRIMARY KEY (installation_id, cloud_id, user_account_id)
+	);
 	`
 	_, err := s.db.ExecContext(ctx, schema)
 	return err
@@ -873,6 +888,75 @@ func (s *SQLiteStore) MarkUninstalled(ctx context.Context, installationID string
 		return ErrNotFound
 	}
 	return nil
+}
+
+// UpsertSampleScoped stores or updates the caller's sample incident record in SQLite.
+func (s *SQLiteStore) UpsertSampleScoped(ctx context.Context, scope Scope, rec *SampleRecord) error {
+	if !scope.IsValid() {
+		return ErrTenantMismatch
+	}
+	now := time.Now().UTC()
+	var resetAtStr string
+	if !rec.ResetAt.IsZero() {
+		resetAtStr = rec.ResetAt.UTC().Format(time.RFC3339Nano)
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO sample_incidents (
+			installation_id, cloud_id, user_account_id, project_key, issue_key, issue_id,
+			service, active_deployment, environment_state, reset_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?)
+		ON CONFLICT(installation_id, cloud_id, user_account_id) DO UPDATE SET
+			project_key = excluded.project_key,
+			issue_key = excluded.issue_key,
+			issue_id = excluded.issue_id,
+			service = excluded.service,
+			active_deployment = excluded.active_deployment,
+			environment_state = excluded.environment_state,
+			reset_at = excluded.reset_at,
+			updated_at = excluded.updated_at`,
+		scope.InstallationID, scope.CloudID, scope.UserAccountID,
+		rec.ProjectKey, rec.IssueKey, rec.IssueID,
+		rec.Service, rec.ActiveDeployment, rec.EnvironmentState,
+		resetAtStr, now.Format(time.RFC3339Nano),
+	)
+	return err
+}
+
+// GetSampleScoped returns the caller's persisted sample incident record from SQLite.
+func (s *SQLiteStore) GetSampleScoped(ctx context.Context, scope Scope) (*SampleRecord, error) {
+	if !scope.IsValid() {
+		return nil, ErrTenantMismatch
+	}
+	var rec SampleRecord
+	var issueID, resetAtStr, updatedAtStr sql.NullString
+	err := s.db.QueryRowContext(ctx, `
+		SELECT installation_id, cloud_id, user_account_id, project_key, issue_key, issue_id,
+		       service, active_deployment, environment_state, reset_at, updated_at
+		FROM sample_incidents
+		WHERE installation_id = ? AND cloud_id = ? AND user_account_id = ?`,
+		scope.InstallationID, scope.CloudID, scope.UserAccountID,
+	).Scan(
+		&rec.InstallationID, &rec.CloudID, &rec.UserAccountID,
+		&rec.ProjectKey, &rec.IssueKey, &issueID,
+		&rec.Service, &rec.ActiveDeployment, &rec.EnvironmentState,
+		&resetAtStr, &updatedAtStr,
+	)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if issueID.Valid {
+		rec.IssueID = issueID.String
+	}
+	if resetAtStr.Valid && resetAtStr.String != "" {
+		rec.ResetAt, _ = time.Parse(time.RFC3339Nano, resetAtStr.String)
+	}
+	if updatedAtStr.Valid {
+		rec.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAtStr.String)
+	}
+	return &rec, nil
 }
 
 // Close closes the underlying SQLite database connection.

@@ -253,6 +253,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	var matchedTask *store.TaskRecord
 	var audits []*store.AuditRecord
+	var sampleRec *store.SampleRecord
 
 	if installed {
 		scope := store.Scope{
@@ -260,9 +261,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			CloudID:        caller.CloudID,
 			UserAccountID:  caller.UserAccountID,
 		}
+		if sr, err := h.store.GetSampleScoped(r.Context(), scope); err == nil {
+			sampleRec = sr
+		}
 		tasks, err := h.store.ListTasksScoped(r.Context(), scope)
 		if err == nil {
 			matchedTask = selectLatestTaskForIssue(tasks, issueKey)
+			if matchedTask != nil && sampleRec != nil && !sampleRec.ResetAt.IsZero() {
+				sampleTarget := strings.EqualFold(sampleRec.IssueKey, issueKey) ||
+					(issueKey == "" && strings.EqualFold(sampleRec.IssueKey, matchedTaskIssueKey(matchedTask)))
+				if sampleTarget && !matchedTask.UpdatedAt.After(sampleRec.ResetAt) {
+					matchedTask = nil
+				}
+			}
 			if matchedTask != nil {
 				audits, _ = h.store.GetAuditLogScoped(r.Context(), scope, matchedTask.ID)
 			}
@@ -270,8 +281,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view := BuildPanelView(issueKey, installed, matchedTask, audits, time.Now().UTC())
+	if view.State == StateReady && sampleRec != nil && strings.EqualFold(sampleRec.IssueKey, issueKey) {
+		view.Service = sampleRec.Service
+		view.Deployment = sampleRec.ActiveDeployment
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(view)
+}
+
+func matchedTaskIssueKey(t *store.TaskRecord) string {
+	if t == nil || t.Metadata == nil {
+		return ""
+	}
+	if k, _ := t.Metadata["issueKey"].(string); k != "" {
+		return k
+	}
+	if snap, ok := t.Metadata["panelSnapshot"].(map[string]interface{}); ok {
+		k, _ := snap["issueKey"].(string)
+		return k
+	}
+	return ""
 }
 
 func selectLatestTaskForIssue(tasks []*store.TaskRecord, issueKey string) *store.TaskRecord {
