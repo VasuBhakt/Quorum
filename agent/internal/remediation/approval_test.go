@@ -178,3 +178,39 @@ func TestApprovalFlow_P305(t *testing.T) {
 		}
 	})
 }
+
+func TestParseCommand_FormattingAndGuards(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		wantErr bool
+		action  remediation.CommandAction
+		code    string
+		acksLen int
+	}{
+		{name: "bare command", input: "APPROVE CONFIRM-352303 ACK notify-db-owner-notice", action: remediation.CommandApprove, code: "CONFIRM-352303", acksLen: 1},
+		{name: "wrapping backticks", input: "`APPROVE CONFIRM-352303 ACK notify-db-owner-notice`", action: remediation.CommandApprove, code: "CONFIRM-352303", acksLen: 1},
+		{name: "nbsp and zero-width chars", input: "APPROVE\u00a0CONFIRM-352303\u200b ACK\u00a0notify-db-owner-notice\ufeff", action: remediation.CommandApprove, code: "CONFIRM-352303", acksLen: 1},
+		{name: "leading @Quorum mention", input: "@Quorum APPROVE CONFIRM-352303 ACK notify-db-owner-notice", action: remediation.CommandApprove, code: "CONFIRM-352303", acksLen: 1},
+		{name: "reject plain prose prefix", input: "please APPROVE CONFIRM-352303 ACK notify-db-owner-notice", wantErr: true},
+		{name: "reject natural language", input: "yes go ahead and rollback", wantErr: true},
+		{name: "reject trailing prose", input: "APPROVE CONFIRM-352303 please", wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := remediation.ParseCommand(tc.input)
+			if tc.wantErr {
+				if !errors.Is(err, remediation.ErrInvalidCommand) {
+					t.Fatalf("expected ErrInvalidCommand for %q, got %v", tc.input, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error for %q: %v", tc.input, err)
+			}
+			if parsed.Action != tc.action || parsed.Code != tc.code || len(parsed.AckIDs) != tc.acksLen {
+				t.Fatalf("unexpected parsed result for %q: %+v", tc.input, parsed)
+			}
+		})
+	}
+}

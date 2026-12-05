@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -417,5 +418,71 @@ func TestInvestigationRunner_AgentSessionNestedIssueKey(t *testing.T) {
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewReader(reqBytes)))
 	if !strings.Contains(rec.Body.String(), "ITO-9642") {
 		t.Fatalf("expected nested issueKey ITO-9642 extracted into brief, got:\n%s", rec.Body.String())
+	}
+}
+
+func TestInvestigationRunner_MultiPartApprovalCommand(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+	sup := orchestrator.NewSupervisor(orchestrator.SupervisorConfig{PerSpecialistTimeout: 2 * time.Second, MaxConcurrent: 3})
+	specs := []specialists.Specialist{
+		specialists.NewTelemetrySpecialist(specialists.DefaultTelemetryConfig()),
+		specialists.NewLogsSpecialist(specialists.DefaultLogsConfig()),
+		specialists.NewRunbookSpecialist(specialists.DefaultRunbookConfig()),
+	}
+
+	fixtureDir := filepath.Join("..", "..", "..", "fixtures", "default")
+	provider := inputs.NewFixtureAdapter(fixtureDir, 5*1024*1024)
+	appStore := remediation.NewApprovalStore(15 * time.Minute)
+	runner := orchestrator.NewInvestigationRunner(store, sup, specs, nil, provider).WithApprovalStore(appStore)
+	handler.SetStreamRunner(runner.Run)
+
+	// 1. Trigger investigation -> INPUT_REQUIRED
+	req1, _ := json.Marshal(map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      "rpc-mp-1",
+		"method":  "SendStreamingMessage",
+		"params": map[string]interface{}{
+			"message": map[string]interface{}{
+				"messageId": "m-mp-1",
+				"contextId": "ctx-mp-1",
+				"role":      "ROLE_USER",
+				"parts":     []map[string]string{{"text": "@Quorum investigate ITO-9642"}},
+			},
+		},
+	})
+	rec1 := httptest.NewRecorder()
+	handler.ServeHTTP(rec1, httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewReader(req1)))
+	activeTask, ok := store.GetActiveTaskForContext("ctx-mp-1")
+	if !ok || activeTask.Status.State != a2a.TaskStateInputRequired {
+		t.Fatalf("expected INPUT_REQUIRED task, got %+v", activeTask)
+	}
+	ch, ok := appStore.GetChallenge(activeTask.ID)
+	if !ok {
+		t.Fatalf("expected challenge issued for task %s", activeTask.ID)
+	}
+
+	// 2. Send multi-part reply where Part[0] is context framing and Part[1] has @Quorum + NBSP + backticks
+	cmd := fmt.Sprintf("`@Quorum\u00a0APPROVE %s ACK notify-db-owner-notice`", ch.Code)
+	req2, _ := json.Marshal(map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      "rpc-mp-2",
+		"method":  "SendStreamingMessage",
+		"params": map[string]interface{}{
+			"message": map[string]interface{}{
+				"messageId": "m-mp-2",
+				"contextId": "ctx-mp-1",
+				"role":      "ROLE_USER",
+				"parts": []map[string]string{
+					{"text": "Issue context: ITO-9642"},
+					{"text": cmd},
+				},
+			},
+		},
+	})
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewReader(req2)))
+	if !strings.Contains(rec2.Body.String(), "TASK_STATE_COMPLETED") {
+		t.Fatalf("expected TASK_STATE_COMPLETED after multi-part typed command, got:\n%s", rec2.Body.String())
 	}
 }

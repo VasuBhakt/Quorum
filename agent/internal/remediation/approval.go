@@ -69,11 +69,20 @@ type ParsedCommand struct {
 //   - ACK <id1>[,<id2>...]
 //   - REJECT <CODE>
 //
-// Plain-language chat phrases (e.g. "yes go ahead and rollback") always return ErrInvalidCommand.
+// Normalizes invisible Unicode spacing/zero-width characters, wrapping single backticks,
+// and an optional leading `@Quorum` chat mention while rejecting all plain-language prose
+// (e.g. "yes go ahead and rollback" or "please APPROVE CONFIRM-123").
 func ParseCommand(input string) (ParsedCommand, error) {
-	tokens := strings.Fields(strings.TrimSpace(input))
+	cleaned := normalizeCommandInput(input)
+	tokens := strings.Fields(cleaned)
 	if len(tokens) == 0 {
 		return ParsedCommand{}, ErrInvalidCommand
+	}
+	if strings.EqualFold(tokens[0], "@quorum") || strings.EqualFold(tokens[0], "@quorum:") || strings.EqualFold(tokens[0], "@quorum,") {
+		tokens = tokens[1:]
+		if len(tokens) == 0 {
+			return ParsedCommand{}, ErrInvalidCommand
+		}
 	}
 
 	switch tokens[0] {
@@ -116,6 +125,23 @@ func ParseCommand(input string) (ParsedCommand, error) {
 	default:
 		return ParsedCommand{}, ErrInvalidCommand
 	}
+}
+
+func normalizeCommandInput(input string) string {
+	replacer := strings.NewReplacer(
+		"\u00a0", " ",
+		"\u2007", " ",
+		"\u202f", " ",
+		"\u200b", "",
+		"\u200c", "",
+		"\u200d", "",
+		"\ufeff", "",
+	)
+	s := strings.TrimSpace(replacer.Replace(input))
+	if len(s) >= 2 && strings.HasPrefix(s, "`") && strings.HasSuffix(s, "`") {
+		s = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "`"), "`"))
+	}
+	return s
 }
 
 func splitAckIDs(raw string) []string {

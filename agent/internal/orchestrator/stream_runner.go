@@ -443,13 +443,7 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 		propHash, _ = task.Metadata["proposalHash"].(string)
 	}
 
-	var cmdText string
-	for _, p := range params.Message.Parts {
-		if strings.TrimSpace(p.Text) != "" {
-			cmdText = strings.TrimSpace(p.Text)
-			break
-		}
-	}
+	cmdText := extractApprovalCommand(params)
 
 	ch, err := r.approvalStore.VerifyAndConsume(remediation.VerifyRequest{
 		InstallationID: instID,
@@ -461,7 +455,7 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 		CommandText:    cmdText,
 	})
 	if err != nil {
-		log.Printf("[APPROVAL REJECT] taskId=%s contextId=%s err=%v", task.ID, task.ContextID, err)
+		log.Printf("[APPROVAL REJECT] taskId=%s contextId=%s parts=%s err=%v", task.ID, task.ContextID, summarizePartShapes(params), err)
 		switch {
 		case errors.Is(err, remediation.ErrInvalidCommand),
 			errors.Is(err, remediation.ErrInvalidCode),
@@ -597,6 +591,39 @@ func (r *InvestigationRunner) handleApprovalContinuation(
 			Status:    a2a.TaskStatus{State: a2a.TaskStateCompleted, Message: doneMsg},
 		},
 	})
+}
+
+func extractApprovalCommand(params a2a.InboundMessageParams) string {
+	var firstNonEmpty string
+	for _, p := range params.Message.Parts {
+		txt := strings.TrimSpace(p.Text)
+		if txt == "" {
+			continue
+		}
+		if firstNonEmpty == "" {
+			firstNonEmpty = txt
+		}
+		if _, err := remediation.ParseCommand(txt); err == nil {
+			return txt
+		}
+	}
+	return firstNonEmpty
+}
+
+func summarizePartShapes(params a2a.InboundMessageParams) string {
+	shapes := make([]string, 0, len(params.Message.Parts))
+	for i, p := range params.Message.Parts {
+		fields := strings.Fields(p.Text)
+		first := ""
+		if len(fields) > 0 {
+			first = fields[0]
+			if len(first) > 16 {
+				first = first[:16]
+			}
+		}
+		shapes = append(shapes, fmt.Sprintf("%d(len=%d,toks=%d,first=%q)", i, len(p.Text), len(fields), first))
+	}
+	return fmt.Sprintf("[%s]", strings.Join(shapes, ","))
 }
 
 func (r *InvestigationRunner) fetchInputs(
