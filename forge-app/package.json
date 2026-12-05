@@ -4,14 +4,16 @@
   "description": "Quorum Incident Response - Forge Agent Connector",
   "private": true,
   "scripts": {
-    "build:admin": "esbuild src/admin.js --bundle --minify --outfile=resources/admin/bundle.js",
-    "build:panel": "esbuild src/panel.js --bundle --minify --outfile=resources/panel/bundle.js",
-    "build": "npm run build:admin && npm run build:panel",
+    "check:admin": "esbuild src/frontend/admin.jsx --bundle --jsx=automatic --platform=browser --external:@forge/* --external:react --outfile=node_modules/.cache/admin.check.js",
+    "check:panel": "esbuild src/frontend/panel.jsx --bundle --jsx=automatic --platform=browser --external:@forge/* --external:react --outfile=node_modules/.cache/panel.check.js",
+    "build": "npm run check:admin && npm run check:panel",
     "deploy": "forge deploy",
     "install": "forge install"
   },
   "dependencies": {
-    "@forge/bridge": "^7.4.0"
+    "@forge/bridge": "^7.4.0",
+    "@forge/react": "^12.6.0",
+    "react": "^18.3.1"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

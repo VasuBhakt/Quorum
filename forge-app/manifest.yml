@@ -20,11 +20,15 @@ modules:
     - key: quorum-admin-page
       title: Quorum
       resource: admin-ui
+      render: native
+      resolver:
+        endpoint: quorum-panel-api
   jira:issuePanel:
     - key: quorum-issue-panel
       title: Quorum
       icon: resource:agent-resources;icons/noun-conveyor-belt-8405324.svg
       resource: issue-panel-ui
+      render: native
       resolver:
         endpoint: quorum-panel-api
   trigger:
@@ -70,13 +74,10 @@ permissions:
     - read:jira-work
     - read:jira-user
     - read:app-user-token
-  content:
-    styles:
-      - 'unsafe-inline'
 resources:
   - key: agent-resources
     path: resources
   - key: admin-ui
-    path: resources/admin
+    path: src/frontend/admin.jsx
   - key: issue-panel-ui
-    path: resources/panel
+    path: src/frontend/panel.jsx
