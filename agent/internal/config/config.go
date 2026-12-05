@@ -134,6 +134,28 @@ type Config struct {
 
 	// SimulatedPreviousVersionSuffix is appended when no prior deployment version exists in telemetry.
 	SimulatedPreviousVersionSuffix string
+
+	// SampleFixturesDir locates on-disk default incident fixture files for P4-03 sample generation.
+	// Falls back to embedded fixtures when the directory is unavailable at runtime.
+	SampleFixturesDir string
+
+	// SampleIssueSummary is the summary assigned to generated sample Jira issues.
+	SampleIssueSummary string
+
+	// SamplePreferredIssueTypes orders preferred Jira issue type names when creating sample issues.
+	SamplePreferredIssueTypes []string
+
+	// SampleIssueLabel is applied to generated sample Jira issues for easy identification.
+	SampleIssueLabel string
+
+	// SampleDefaultService is the fallback simulated service name when omitted from issue.txt.
+	SampleDefaultService string
+
+	// SampleDefaultDeployment is the initial active deployment restored on sample load/reset.
+	SampleDefaultDeployment string
+
+	// SampleDefaultEnvState labels the initial simulated environment state after load/reset.
+	SampleDefaultEnvState string
 }
 
 // Load reads configuration from environment variables, falling back to sensible defaults.
@@ -178,6 +200,13 @@ func Load() (*Config, error) {
 		SimulatedDefaultBeforeErrorRate: getFloatEnv("SIMULATED_DEFAULT_BEFORE_ERROR_RATE", 0.079),
 		SimulatedDefaultAfterErrorRate:  getFloatEnv("SIMULATED_DEFAULT_AFTER_ERROR_RATE", 0.004),
 		SimulatedPreviousVersionSuffix:  getEnv("SIMULATED_PREVIOUS_VERSION_SUFFIX", "-prev"),
+		SampleFixturesDir:               getEnv("SAMPLE_FIXTURES_DIR", "fixtures/default"),
+		SampleIssueSummary:              getEnv("SAMPLE_ISSUE_SUMMARY", "[Sample] Checkout API elevated 5xx errors after release-2.8.1"),
+		SamplePreferredIssueTypes:       getCSVEnv("SAMPLE_PREFERRED_ISSUE_TYPES", "Incident,Task,Bug,Story,Idea"),
+		SampleIssueLabel:                getEnv("SAMPLE_ISSUE_LABEL", "quorum-sample"),
+		SampleDefaultService:            getEnv("SAMPLE_DEFAULT_SERVICE", "checkout-api"),
+		SampleDefaultDeployment:         getEnv("SAMPLE_DEFAULT_DEPLOYMENT", "release-2.8.1"),
+		SampleDefaultEnvState:           getEnv("SAMPLE_DEFAULT_ENV_STATE", "degraded (simulated)"),
 	}
 
 	if cfg.Port == "" {
