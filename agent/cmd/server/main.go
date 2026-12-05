@@ -21,6 +21,7 @@ import (
 	"quorum/agent/internal/orchestrator"
 	"quorum/agent/internal/panel"
 	"quorum/agent/internal/remediation"
+	"quorum/agent/internal/sample"
 	"quorum/agent/internal/specialists"
 	"quorum/agent/internal/store"
 )
@@ -147,6 +148,22 @@ func main() {
 	// Read-only Jira Issue Panel API (protected by identical FIT + /myself security middleware)
 	panelHandler := panel.NewHandler(underlyingStore)
 	mux.Handle("GET /api/panel", secMiddleware.Wrap(panelHandler))
+
+	// Sample incident generator & idempotent reset endpoints (P4-03; strictly user-scoped OAuth)
+	sampleSvc := sample.NewService(underlyingStore, sample.Config{
+		FixturesDir:         cfg.SampleFixturesDir,
+		IssueSummary:        cfg.SampleIssueSummary,
+		PreferredIssueTypes: cfg.SamplePreferredIssueTypes,
+		IssueLabel:          cfg.SampleIssueLabel,
+		DefaultService:      cfg.SampleDefaultService,
+		DefaultDeployment:   cfg.SampleDefaultDeployment,
+		DefaultEnvState:     cfg.SampleDefaultEnvState,
+		HTTPTimeout:         cfg.HTTPClientTimeout,
+	})
+	sampleHandler := sample.NewHandler(sampleSvc, underlyingStore)
+	mux.Handle("GET /api/sample", secMiddleware.Wrap(http.HandlerFunc(sampleHandler.HandleStatus)))
+	mux.Handle("POST /api/sample/load", secMiddleware.Wrap(http.HandlerFunc(sampleHandler.HandleLoad)))
+	mux.Handle("POST /api/sample/reset", secMiddleware.Wrap(http.HandlerFunc(sampleHandler.HandleReset)))
 
 	// Forge app lifecycle triggers (JWKS-verified + persisted to SQLite/Memory for auto-provisioning)
 	lifecycleHandler := auth.NewLifecycleHandler(fitValidator, installAdapter)
