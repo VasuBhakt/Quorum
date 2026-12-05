@@ -2,9 +2,9 @@
 
 **Last updated:** 2026-12-05  
 **Current phase:** Phase 4 — product surface and judge path  
-**Next milestone:** P4-03 Sample incident generator and reset & Gate G5 (10 Dec)  
+**Next milestone:** P4-04 Setup wizard and admin guide & Gate G5 (10 Dec)  
 **Fallback active:** No  
-**Implementation status:** Gates G0–G4 passed; P4-01, P4-02, and P4-02b (native UI Kit migration) complete; ready for P4-03.
+**Implementation status:** Gates G0–G4 passed; P4-01..P4-03 complete (live UI Kit investigation + approval verified on ITO-9642); ready for P4-04.
 
 > Update this file after every implementation task. The plan is not evidence of completion.
 
@@ -26,7 +26,8 @@
 
 | Date | Task ID | Result | Evidence / command | Notes |
 |---|---|---|---|---|
-| 2026-12-05 | P4-02b | Migrated `jira:issuePanel` & `jira:adminPage` to Forge UI Kit (`render: native`, ADR-004) | `npm.cmd run build` (`admin.check.js` 10.4kb, `panel.check.js` 33.0kb), `go vet ./...`, `go test -count=1 ./...` (11 pkgs) passing; `forge lint` / `forge deploy` / `forge install --upgrade` `[HUMAN]` pending | Diagnosed Custom UI skeleton timeout (`TimeoutError: Handshake timeout`) as `ERR_NAME_NOT_RESOLVED` on `*.cdn.prod.atlassian-dev.net`. Added `@forge/react` + `react@^18.2.0`, wrote native UI Kit views (`forge-app/src/frontend/panel.jsx`, `admin.jsx`) with `useProductContext` + `invokeRemote`, updated `forge-app/manifest.yml` (`render: native`, removed `content.styles` CSP), removed legacy `resources/admin` and `resources/panel`, and accepted `ADR-004`. |
+| 2026-12-05 | P4-03 | One-click sample Jira incident generator & idempotent reset | `npm.cmd run build` (`admin.check.js` 19.5kb, `panel.check.js` 33.0kb), `go test -count=1 ./...` (12 pkgs including `agent/internal/sample`), `go vet ./...` passing; `forge lint` / `forge deploy` / `forge install --upgrade` `[HUMAN]` pending | Embedded `fixtures/default/*` via `fixtures/embed.go`, added `SAMPLE_*` config in `config.go` & `.env.example`, added tenant/user-scoped `SampleRecord` (`UpsertSampleScoped`, `GetSampleScoped`) in `MemoryStore` & `SQLiteStore`, wired `panel.Handler` `ResetAt` filtering, built `agent/internal/sample/` (`GET /api/sample`, `POST /api/sample/load`, `POST /api/sample/reset`) using user-only `x-forge-oauth-user` Jira REST calls, added `write:jira-work` scope (`manifest.yml`, `ADR-011`), and added Load/Reset UI controls to `forge-app/src/frontend/admin.jsx`. |
+| 2026-12-05 | P4-02b | Migrated `jira:issuePanel` & `jira:adminPage` to Forge UI Kit (`render: native`, ADR-004); live ITO-9642 flow verified | `npm.cmd run build`, `go vet ./...`, `go run ./agent/cmd/e2e`, `go test -count=1 ./...` (11 pkgs), live Jira `ITO-9642` (`Completed`, `Audit (13)`, `CONFIRM-240FB7` simulated rollback) | Diagnosed Custom UI skeleton timeout + `ERR_NAME_NOT_RESOLVED`, migrated both UI modules to native UI Kit (`@forge/react`, deduplicated `react@^18.3.1`), stripped internal `panelSnapshot` from outbound A2A tasks (`handler.go`), normalized Rovo multi-part/mention approval inputs (`approval.go`, `stream_runner.go`), and accepted `ADR-004`. |
 | 2026-12-04 | P4-01, P4-02 | Jira Issue Panel (`jira:issuePanel` + `GET /api/panel`) & dynamic executor cleanup | `go vet ./...`, `go run ./agent/cmd/e2e`, `go test -count=1 ./...` (11 pkgs), `npm run build:panel` passing; `forge lint` not run (requires human terminal) | Replaced hardcoded fallback metrics in `executor.go` with measured telemetry + `SIMULATED_DEFAULT_*` config and `[UUID]`/`[IP]` Rovo tag escaping. Added `store.ListTasksScoped`, `panel.Handler` (`GET /api/panel` under FIT + `/myself` security middleware), `panelSnapshot` persistence, and Forge Custom UI (`forge-app/src/panel.js`, `resources/panel/index.html`, `manifest.yml`) covering all 10+ UI states, source-linked findings, visible unknowns/conflicts, read-only approval view, and audit timeline. |
 | 2026-12-04 | P3-08 | Headless end-to-end verification runner (`agent/cmd/e2e`) | `go run ./agent/cmd/e2e`, `go vet ./...`, & `go test -race -count=1 ./...` passing | Created `agent/cmd/e2e/main.go` and `make e2e` target. Exercises full SSE investigation -> `TASK_STATE_INPUT_REQUIRED` -> plain-language bypass rejection -> typed `APPROVE CONFIRM-... ACK ...` -> simulated rollback -> `GetTask=TASK_STATE_COMPLETED` -> 13-entry SQLite audit timeline check (supports both in-process SQLite+fixtures and `-url` external targets). Ready for Gate G4 `[HUMAN]` check. |
 | 2026-12-04 | P3-07 | Append-only tenant/user-scoped audit timeline | `go vet ./...` & `go test -race -count=1 ./...` passing | Created `agent/internal/orchestrator/audit.go` + `audit_test.go`, wired `AuditSink` into `InvestigationRunner` (`stream_runner.go`), and bridged to `store.Store.AppendAudit` in `main.go`. Records `assignment`, `dispatch`, each `finding`, `diagnosis`, `proposal`, `approval`/`rejection` (with `userAccountId`, `installationId`, `cloudId`), simulated `action`, and `outcome`, verified with scoped `GetAuditLogScoped` and cross-user denial. |
@@ -69,7 +70,8 @@
 ## Human actions needed
 
 - [ ] Create / confirm Atlassian developer site and Forge CLI login.
-- [ ] Run `forge lint` and `forge deploy` (and `forge install --upgrade --site one-atlas-rixp.atlassian.net --product jira --environment development --non-interactive` if scopes/permissions changed) from `forge-app/` to publish the `P4-02b` native UI Kit panels.
+- [x] Run `forge lint` and `forge deploy` for `P4-02b` native UI Kit panels.
+- [ ] Run `forge lint`, `forge deploy`, and `forge install --upgrade --site one-atlas-rixp.atlassian.net --product jira --environment development --non-interactive` from `forge-app/` to consent to the new `write:jira-work` scope added in `P4-03`, then test **Load Sample Incident** & **Reset Sample** on the Quorum Admin page.
 - [ ] Confirm access to Codegeist demo / judge-like site if available.
 - [ ] Prepare a second Atlassian site and a non-contributor user for install tests.
 - [ ] Identify a free, no-card hosting candidate and start uptime test.

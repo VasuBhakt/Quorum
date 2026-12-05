@@ -132,7 +132,7 @@ Spec: `docs/05-JUDGE-EXPERIENCE.md`.
   Done when: each finding links to its source; unknowns and conflicts are visible, not hidden.
 - [x] **P4-02b Migrate Forge UI to UI Kit (`render: native`, ADR-004)**
   Done when: `jira:issuePanel` and `jira:adminPage` render natively via `@forge/react` (`render: native`) and `invokeRemote` with zero `.atlassian-dev.net` Custom UI CDN iframe dependency, preserving all states, evidence links, unknowns, conflicts, and audit timeline.
-- [ ] **P4-03 Sample incident generator and reset**
+- [x] **P4-03 Sample incident generator and reset**
   Done when: one click creates a real Jira issue with `metrics.csv`, `logs.jsonl`, `runbook.md` and `checks.json` plus matching sample state; Confluence is not required; reset is idempotent.
 - [ ] **P4-04 Setup wizard and admin guide**
   Done when: a person unfamiliar with the project completes setup using only the written guide (see P4-08).
