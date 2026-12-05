@@ -25,6 +25,8 @@ modules:
       title: Quorum
       icon: resource:agent-resources;icons/noun-conveyor-belt-8405324.svg
       resource: issue-panel-ui
+      resolver:
+        endpoint: quorum-panel-api
   trigger:
     - key: quorum-installed-trigger
       events:

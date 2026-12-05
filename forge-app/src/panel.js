@@ -222,13 +222,13 @@ async function fetchPanelState() {
   try {
     const ctx = await view.getContext();
     const issueKey = ctx?.extension?.issue?.key || '';
-    const resp = await invokeRemote('quorum-remote', {
+    const resp = await invokeRemote({
       path: `/api/panel?issueKey=${encodeURIComponent(issueKey)}`,
       method: 'GET',
     });
-    const body = typeof resp.body === 'string' ? JSON.parse(resp.body) : resp.body;
-    if (!resp.ok && !body?.state) {
-      throw new Error(`HTTP ${resp.status}`);
+    const body = typeof resp?.body === 'string' ? JSON.parse(resp.body) : resp?.body;
+    if (!resp || resp.status >= 400 || !body?.state) {
+      throw new Error(`HTTP ${resp?.status || 'unknown'}`);
     }
     lastSuccessTime = new Date().toLocaleTimeString();
     latestData = body;
