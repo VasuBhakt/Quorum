@@ -138,7 +138,7 @@ Spec: `docs/05-JUDGE-EXPERIENCE.md`.
   Done when: a person unfamiliar with the project completes setup using only the written guide (see P4-08).
 - [x] **P4-05 Bring-your-own-incident path**
   Done when: a judge can attach their own metrics CSV and logs file (documented formats) and get a result; bad input produces a clear error.
-- [ ] **P4-06 Hosting hardening**
+- [x] **P4-06 Hosting hardening**
   Done when: health endpoints, external uptime check, offline UI state, secret rotation procedure, and a plan to stay up through 3 Feb are in place.
 - [ ] **P4-07 Visual and accessibility polish**
   Done when: consistent spacing and type, keyboard navigation, loading and error states, contrast checked.
