@@ -285,10 +285,12 @@ function DiagnosisTab({ data }) {
             {conflicts.map((c, idx) => (
               <Box key={`conflict-${c.code || idx}`} xcss={conflictBoxStyle}>
                 <Stack space="space.050">
-                  <Text weight="bold">{String(c.code || 'CONFLICT')}</Text>
-                  <Text>{String(c.description || '')}</Text>
+                  <Text weight="bold" color="color.text">
+                    {String(c.code || 'CONFLICT')}
+                  </Text>
+                  <Text color="color.text">{String(c.description || '')}</Text>
                   <Inline space="space.075" shouldWrap>
-                    <Text size="small" weight="semibold">
+                    <Text size="small" weight="semibold" color="color.text">
                       Sources:
                     </Text>
                     {(c.evidenceIds || []).map((id) => (
@@ -308,7 +310,7 @@ function DiagnosisTab({ data }) {
             <Heading as="h3" size="xsmall">
               Specialist Roles
             </Heading>
-            <DynamicTable head={specialistHead} rows={specialistRows} />
+            <DynamicTable label="Specialist roles and health" head={specialistHead} rows={specialistRows} />
           </Stack>
         </Box>
       ) : null}
@@ -370,7 +372,7 @@ function EvidenceTab({ data }) {
           {findings.length === 0 ? (
             <Text color="color.text.subtle">No verified findings recorded for this task yet.</Text>
           ) : (
-            <DynamicTable head={findingsHead} rows={findingsRows} rowsPerPage={10} />
+            <DynamicTable label="Source-linked diagnostic findings" head={findingsHead} rows={findingsRows} rowsPerPage={10} />
           )}
         </Stack>
       </Box>
@@ -465,7 +467,7 @@ function RemediationTab({ data }) {
             <Heading as="h3" size="xsmall">
               Prerequisites
             </Heading>
-            <DynamicTable head={precondHead} rows={precondRows} />
+            <DynamicTable label="Remediation prerequisites" head={precondHead} rows={precondRows} />
           </Stack>
         </Box>
       ) : null}
@@ -545,7 +547,7 @@ function AuditTab({ data }) {
         <Heading as="h3" size="xsmall">
           Append-Only Audit Timeline ({audit.length})
         </Heading>
-        <DynamicTable head={auditHead} rows={auditRows} rowsPerPage={10} />
+        <DynamicTable label="Append-only audit timeline" head={auditHead} rows={auditRows} rowsPerPage={10} />
       </Stack>
     </Box>
   );
@@ -650,8 +652,9 @@ const IssuePanelApp = () => {
           </Stack>
 
           <Inline space="space.100" alignBlock="center">
+            {loading && panelData ? <Spinner size="small" label="Refreshing investigation status" /> : null}
             <Lozenge appearance={stateInfo.appearance}>{stateInfo.label}</Lozenge>
-            <Button appearance="subtle" onClick={fetchPanelState} isDisabled={loading}>
+            <Button appearance="subtle" iconBefore="refresh" onClick={fetchPanelState} isDisabled={loading}>
               {loading ? 'Refreshing...' : 'Refresh'}
             </Button>
           </Inline>
@@ -668,16 +671,24 @@ const IssuePanelApp = () => {
               <Tab>{`Audit (${(data.audit || []).length})`}</Tab>
             </TabList>
             <TabPanel>
-              <DiagnosisTab data={data} />
+              <Box paddingBlockStart="space.150">
+                <DiagnosisTab data={data} />
+              </Box>
             </TabPanel>
             <TabPanel>
-              <EvidenceTab data={data} />
+              <Box paddingBlockStart="space.150">
+                <EvidenceTab data={data} />
+              </Box>
             </TabPanel>
             <TabPanel>
-              <RemediationTab data={data} />
+              <Box paddingBlockStart="space.150">
+                <RemediationTab data={data} />
+              </Box>
             </TabPanel>
             <TabPanel>
-              <AuditTab data={data} />
+              <Box paddingBlockStart="space.150">
+                <AuditTab data={data} />
+              </Box>
             </TabPanel>
           </Tabs>
         ) : null}

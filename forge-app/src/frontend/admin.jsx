@@ -88,8 +88,9 @@ const AdminApp = () => {
   const [sampleState, setSampleState] = useState(null);
   const [sampleError, setSampleError] = useState('');
   const [sampleNotice, setSampleNotice] = useState('');
-  const [sampleBusy, setSampleBusy] = useState(false);
+  const [sampleAction, setSampleAction] = useState('');
   const [selectedProjectKey, setSelectedProjectKey] = useState('');
+  const sampleBusy = sampleAction !== '';
 
   const fetchSampleStatus = useCallback(async () => {
     try {
@@ -158,8 +159,8 @@ const AdminApp = () => {
   }, [context, checkBackend]);
 
   const runSampleAction = useCallback(
-    async (endpointPath) => {
-      setSampleBusy(true);
+    async (actionKind, endpointPath) => {
+      setSampleAction(actionKind);
       setSampleError('');
       setSampleNotice('');
       try {
@@ -181,7 +182,7 @@ const AdminApp = () => {
       } catch (err) {
         setSampleError(err?.message || 'Sample incident action failed.');
       } finally {
-        setSampleBusy(false);
+        setSampleAction('');
       }
     },
     [selectedProjectKey],
@@ -216,8 +217,13 @@ const AdminApp = () => {
               </Heading>
               <Inline space="space.100" alignBlock="center">
                 <Lozenge appearance={badge.appearance}>{badge.label}</Lozenge>
-                <Button appearance="subtle" onClick={checkBackend} isDisabled={connState.status === 'checking'}>
-                  Test Connection
+                <Button
+                  appearance="subtle"
+                  iconBefore="refresh"
+                  onClick={checkBackend}
+                  isDisabled={connState.status === 'checking'}
+                >
+                  {connState.status === 'checking' ? 'Checking...' : 'Test Connection'}
                 </Button>
               </Inline>
             </Inline>
@@ -374,17 +380,17 @@ const AdminApp = () => {
             <Inline space="space.100" alignBlock="center" shouldWrap>
               <Button
                 appearance="primary"
-                onClick={() => runSampleAction('/api/sample/load')}
+                onClick={() => runSampleAction('load', '/api/sample/load')}
                 isDisabled={sampleBusy || !isConnected}
               >
-                {sampleBusy ? 'Working...' : 'Load Sample Incident'}
+                {sampleAction === 'load' ? 'Loading Sample...' : 'Load Sample Incident'}
               </Button>
               <Button
                 appearance="default"
-                onClick={() => runSampleAction('/api/sample/reset')}
+                onClick={() => runSampleAction('reset', '/api/sample/reset')}
                 isDisabled={sampleBusy || !isConnected}
               >
-                Reset Sample
+                {sampleAction === 'reset' ? 'Resetting Sample...' : 'Reset Sample'}
               </Button>
               {sampleBusy ? <Spinner size="small" label="Updating Jira sample incident" /> : null}
             </Inline>
