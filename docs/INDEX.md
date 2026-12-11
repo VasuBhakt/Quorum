@@ -6,7 +6,7 @@
 
 **While implementing:** use `01-ARCHITECTURE.md` for service boundaries and protocol behavior; `04-SPECIALISTS-AND-EVIDENCE.md` for data contracts and policy; `06-TESTING-AND-VERIFICATION.md` for acceptance tests.
 
-**Before a judge rehearsal:** `05-JUDGE-EXPERIENCE.md` → `07-DEMO-AND-SUBMISSION.md`.
+**Before a judge rehearsal:** `SETUP-GUIDE.md` → `05-JUDGE-EXPERIENCE.md` → `07-DEMO-AND-SUBMISSION.md`.
 
 **When a design choice is unclear:** check `09-RISKS-AND-OPEN-QUESTIONS.md`, then record the answer in `DECISIONS.md`. Do not silently resolve open questions in code.
 
