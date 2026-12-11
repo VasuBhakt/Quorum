@@ -496,6 +496,11 @@ func (s *MemoryStore) GetSampleScoped(ctx context.Context, scope Scope) (*Sample
 	return &copyRec, nil
 }
 
+// Ping confirms the in-memory store is ready.
+func (s *MemoryStore) Ping(ctx context.Context) error {
+	return ctx.Err()
+}
+
 // Close is a no-op for in-memory storage.
 func (s *MemoryStore) Close() error {
 	return nil

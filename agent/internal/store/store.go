@@ -56,6 +56,7 @@ type Store interface {
 	UpsertSampleScoped(ctx context.Context, scope Scope, rec *SampleRecord) error
 	GetSampleScoped(ctx context.Context, scope Scope) (*SampleRecord, error)
 
-	// Lifecycle
+	// Lifecycle & readiness
+	Ping(ctx context.Context) error
 	Close() error
 }

@@ -959,6 +959,11 @@ func (s *SQLiteStore) GetSampleScoped(ctx context.Context, scope Scope) (*Sample
 	return &rec, nil
 }
 
+// Ping verifies the underlying SQLite connection is open and responsive.
+func (s *SQLiteStore) Ping(ctx context.Context) error {
+	return s.db.PingContext(ctx)
+}
+
 // Close closes the underlying SQLite database connection.
 func (s *SQLiteStore) Close() error {
 	return s.db.Close()

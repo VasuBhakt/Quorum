@@ -17,6 +17,7 @@ import (
 	"quorum/agent/internal/auth"
 	"quorum/agent/internal/config"
 	"quorum/agent/internal/correlation"
+	"quorum/agent/internal/health"
 	"quorum/agent/internal/inputs"
 	"quorum/agent/internal/orchestrator"
 	"quorum/agent/internal/panel"
@@ -124,12 +125,38 @@ func main() {
 	// 6. Setup HTTP Router
 	mux := http.NewServeMux()
 
-	// Operational health probe
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok","service":"quorum-agent","version":"1.0.0"}`))
+	// Sample incident generator & idempotent reset service (used by both API and /readyz)
+	sampleSvc := sample.NewService(underlyingStore, sample.Config{
+		FixturesDir:         cfg.SampleFixturesDir,
+		IssueSummary:        cfg.SampleIssueSummary,
+		PreferredIssueTypes: cfg.SamplePreferredIssueTypes,
+		IssueLabel:          cfg.SampleIssueLabel,
+		DefaultService:      cfg.SampleDefaultService,
+		DefaultDeployment:   cfg.SampleDefaultDeployment,
+		DefaultEnvState:     cfg.SampleDefaultEnvState,
+		HTTPTimeout:         cfg.HTTPClientTimeout,
 	})
+
+	// Operational liveness & readiness probes (P4-06)
+	storageMode := "memory"
+	if cfg.DatabasePath != "" {
+		storageMode = "sqlite"
+	}
+	healthHandler := health.NewHandler(health.ReadinessCheck{
+		ServiceName:         "quorum-agent",
+		Version:             "1.0.0",
+		StorageMode:         storageMode,
+		ForgeAppID:          cfg.ForgeAppID,
+		SkipFITVerification: cfg.SkipFITVerification,
+		StartedAt:           time.Now().UTC(),
+		PingStore:           underlyingStore.Ping,
+		CheckFixtures: func() error {
+			_, err := sampleSvc.LoadDataset()
+			return err
+		},
+	})
+	mux.HandleFunc("GET /healthz", healthHandler.HandleHealthz)
+	mux.HandleFunc("GET /readyz", healthHandler.HandleReadyz)
 
 	// A2A 1.0 JSON-RPC 2.0 endpoint (guarded by fail-closed FIT + auto-provisioning + /myself + rate limit + body cap)
 	installAdapter := store.NewInstallationAdapter(underlyingStore)
@@ -150,16 +177,6 @@ func main() {
 	mux.Handle("GET /api/panel", secMiddleware.Wrap(panelHandler))
 
 	// Sample incident generator & idempotent reset endpoints (P4-03; strictly user-scoped OAuth)
-	sampleSvc := sample.NewService(underlyingStore, sample.Config{
-		FixturesDir:         cfg.SampleFixturesDir,
-		IssueSummary:        cfg.SampleIssueSummary,
-		PreferredIssueTypes: cfg.SamplePreferredIssueTypes,
-		IssueLabel:          cfg.SampleIssueLabel,
-		DefaultService:      cfg.SampleDefaultService,
-		DefaultDeployment:   cfg.SampleDefaultDeployment,
-		DefaultEnvState:     cfg.SampleDefaultEnvState,
-		HTTPTimeout:         cfg.HTTPClientTimeout,
-	})
 	sampleHandler := sample.NewHandler(sampleSvc, underlyingStore)
 	mux.Handle("GET /api/sample", secMiddleware.Wrap(http.HandlerFunc(sampleHandler.HandleStatus)))
 	mux.Handle("POST /api/sample/load", secMiddleware.Wrap(http.HandlerFunc(sampleHandler.HandleLoad)))
