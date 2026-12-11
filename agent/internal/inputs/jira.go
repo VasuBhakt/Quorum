@@ -157,24 +157,25 @@ func (a *JiraAdapter) Fetch(ctx context.Context, req IssueRequest) (*InputBundle
 	if len(targets) == 0 {
 		targets = DefaultTargetAttachments
 	}
-	wanted := make(map[string]bool, len(targets))
+	wantedLower := make(map[string]string, len(targets))
 	for _, f := range targets {
-		wanted[f] = true
+		wantedLower[strings.ToLower(strings.TrimSpace(f))] = f
 	}
 
 	attURLs := make(map[string]string)
 	for _, att := range issue.Fields.Attachment {
-		if wanted[att.Filename] {
+		canonical, ok := wantedLower[strings.ToLower(strings.TrimSpace(att.Filename))]
+		if ok {
 			if att.Size > a.maxAttachmentBytes {
 				bundle.AccessIssues = append(bundle.AccessIssues, AccessIssue{
 					Type:    AccessSizeExceeded,
 					Source:  "jira:attachment",
-					Locator: att.Filename,
+					Locator: canonical,
 					Message: fmt.Sprintf("attachment exceeds max size (%d > %d bytes)", att.Size, a.maxAttachmentBytes),
 				})
 				continue
 			}
-			attURLs[att.Filename] = att.Content
+			attURLs[canonical] = att.Content
 		}
 	}
 

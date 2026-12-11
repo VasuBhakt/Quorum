@@ -308,7 +308,9 @@ func ToEvidence(res Result, deployedAt time.Time) []evidence.Evidence {
 }
 
 func parseMetricsCSV(raw []byte, targetService string) ([]metricRow, int, int, error) {
-	r := csv.NewReader(bytes.NewReader(raw))
+	// Strip UTF-8 BOM if exported from Excel or Google Sheets.
+	trimmed := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	r := csv.NewReader(bytes.NewReader(trimmed))
 	r.TrimLeadingSpace = true
 
 	header, err := r.Read()

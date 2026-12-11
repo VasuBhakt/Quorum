@@ -28,6 +28,8 @@ func ParseQuorumContext(description string) ParsedContext {
 	lines := strings.Split(description, "\n")
 	for _, rawLine := range lines {
 		line := strings.TrimSpace(rawLine)
+		line = strings.TrimLeft(line, "-*• \t")
+		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
@@ -35,8 +37,8 @@ func ParseQuorumContext(description string) ParsedContext {
 		if colon <= 0 {
 			continue
 		}
-		key := strings.ToLower(strings.TrimSpace(line[:colon]))
-		val := strings.TrimSpace(line[colon+1:])
+		key := strings.ToLower(strings.Trim(strings.TrimSpace(line[:colon]), "`*\"'"))
+		val := strings.Trim(strings.TrimSpace(line[colon+1:]), "`")
 
 		switch key {
 		case "service":
