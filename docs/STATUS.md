@@ -2,9 +2,9 @@
 
 **Last updated:** 2026-12-05  
 **Current phase:** Phase 4 — product surface and judge path  
-**Next milestone:** P4-07 Visual and accessibility polish & Gate G5 (10 Dec)  
+**Next milestone:** P4-08 Clean-install rehearsal (`[HUMAN]`) & P4-09 Ten-run reliability test (Gate G5)  
 **Fallback active:** No  
-**Implementation status:** Gates G0–G4 passed; P4-01..P4-06 complete; ready for P4-07.
+**Implementation status:** Gates G0–G4 passed; P4-01..P4-07 complete; ready for P4-08/P4-09.
 
 > Update this file after every implementation task. The plan is not evidence of completion.
 
@@ -26,6 +26,7 @@
 
 | Date | Task ID | Result | Evidence / command | Notes |
 |---|---|---|---|---|
+| 2026-12-12 | P4-07 | Visual and accessibility polish across UI Kit Panel & Setup Wizard | `npm.cmd run build` (`admin.check.js`, `panel.check.js`) passing | Added accessible `label` attributes to all 4 `DynamicTable` views (`panel.jsx`), explicit `color.text` token contrast inside warning conflict boxes, `paddingBlockStart="space.150"` tab panel spacing, inline refresh `Spinner` + `iconBefore="refresh"` button affordances, and distinct per-action loading states (`Checking...`, `Loading Sample...`, `Resetting Sample...`) in `admin.jsx`. |
 | 2026-12-11 | P4-06 | Hosting hardening (`/healthz`, `/readyz`, & `docs/OPERATIONS-RUNBOOK.md`) | `go vet ./...`, `go run ./agent/cmd/e2e`, `go test -count=1 ./...` (13 pkgs including `agent/internal/health`) passing; external uptime monitor setup `[HUMAN]` pending | Added `Store.Ping(ctx)` (`MemoryStore`, `SQLiteStore`) and `agent/internal/health/` (`GET/HEAD /healthz` liveness + `GET/HEAD /readyz` verifying store ping, `FORGE_APP_ID`, and sample fixtures). Documented zero-spend 5-min external `/healthz` monitor, offline UI recovery (`panel.jsx`, `admin.jsx`), JWKS/env rotation, and post-submit rollback plan through 3 Feb 2027 in `docs/OPERATIONS-RUNBOOK.md`. |
 | 2026-12-11 | P4-05 | Bring-your-own-incident path hardened & verified | `go vet ./...`, `go run ./agent/cmd/e2e`, `go test -count=1 ./...` (12 pkgs including `TestBringYourOwnIncident_P405`) passing | Hardened `inputs.ParseQuorumContext` (supports bulleted/quoted Jira ADF context lines), `inputs.JiraAdapter` (case-insensitive attachment filename matching), and `specialists.parseMetricsCSV` (strips UTF-8 BOM from Excel/Sheets exports). Verified valid BYO incidents reach `INPUT_REQUIRED` and malformed/missing CSV, JSONL, or `deployed_at` inputs return field-specific diagnostics + `proposal_blocked` panel state (`TestBringYourOwnIncident_P405`), matching schemas documented in `docs/SETUP-GUIDE.md`. |
 | 2026-12-11 | P4-04 | Interactive 4-step Setup Wizard (`admin.jsx`) & self-contained `docs/SETUP-GUIDE.md` | `npm.cmd run build` (`admin.check.js`, `panel.check.js`), `go vet ./...`, `go test -count=1 ./...` (12 pkgs) passing; `P4-08` clean-install rehearsal `[HUMAN]` pending | Upgraded `forge-app/src/frontend/admin.jsx` into a numbered 4-step Setup Wizard (Test Connection -> Load/Reset Sample -> Rovo Chat prompt -> Typed approval & troubleshooting quick reference). Authored `docs/SETUP-GUIDE.md` covering prerequisites, first-run walkthrough, BYO incident schemas, all 6 required troubleshooting scenarios (`docs/05` Section 8), and privacy notice; indexed in `docs/INDEX.md`. |
