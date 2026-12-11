@@ -91,7 +91,7 @@ deployed_at: 2026-12-01T09:12:00Z
    ```json
    {"timestamp":"2026-12-01T09:13:00Z","level":"error","service":"checkout-api","message":"db connection pool exhausted req=11111111-1111-1111-1111-111111111111 host=10.0.1.5:5432"}
    ```
-3. **`runbook.md`** — Markdown containing `Applies to: <service>` and sections for `## Diagnosis`, `## Rollback` (or `## Mitigation`), `## Preconditions`, and `## Verification`.
+3. **`runbook.md`** — Markdown containing `Applies to: <service>` and sections for `## Symptoms`, `## Diagnosis`, `## Rollback` (or `## Mitigation` with numbered steps), `## Preconditions`, `## Verification`, and `## Limitations`.
 4. **`checks.json`** — Prerequisite verification records:
    ```json
    {

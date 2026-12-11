@@ -136,7 +136,7 @@ Spec: `docs/05-JUDGE-EXPERIENCE.md`.
   Done when: one click creates a real Jira issue with `metrics.csv`, `logs.jsonl`, `runbook.md` and `checks.json` plus matching sample state; Confluence is not required; reset is idempotent.
 - [x] **P4-04 Setup wizard and admin guide**
   Done when: a person unfamiliar with the project completes setup using only the written guide (see P4-08).
-- [ ] **P4-05 Bring-your-own-incident path**
+- [x] **P4-05 Bring-your-own-incident path**
   Done when: a judge can attach their own metrics CSV and logs file (documented formats) and get a result; bad input produces a clear error.
 - [ ] **P4-06 Hosting hardening**
   Done when: health endpoints, external uptime check, offline UI state, secret rotation procedure, and a plan to stay up through 3 Feb are in place.
