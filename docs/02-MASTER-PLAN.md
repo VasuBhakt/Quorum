@@ -144,7 +144,7 @@ Spec: `docs/05-JUDGE-EXPERIENCE.md`.
   Done when: consistent spacing and type, keyboard navigation, loading and error states, contrast checked.
 - [x] **P4-08 Clean-install rehearsal** `[HUMAN]`
   Done when: someone else (or you on a fresh site and non-contributor account) installs from the link and completes the demo using only the written instructions; every stumble becomes a doc fix.
-- [ ] **P4-09 Ten-run reliability test** (G5)
+- [x] **P4-09 Ten-run reliability test** (G5)
   Done when: the full demo, including the failed-specialist scenario, succeeds 10 times in a row; failures investigated and fixed.
 - [ ] **Freeze (14 Dec)**
 

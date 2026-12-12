@@ -2,9 +2,9 @@
 
 **Last updated:** 2026-12-12  
 **Current phase:** Phase 4 — product surface and judge path  
-**Next milestone:** P4-09 Ten-run reliability test (Gate G5)  
+**Next milestone:** Feature freeze (14 Dec) & Phase 5 (`P5-01`..`P5-06` submission)  
 **Fallback active:** No  
-**Implementation status:** Gates G0–G4 passed; P4-01..P4-08 complete; ready for P4-09 (Gate G5).
+**Implementation status:** Gates G0–G5 passed; all Phase 4 tasks (`P4-01`..`P4-09`) complete; ready for Feature Freeze & Phase 5.
 
 > Update this file after every implementation task. The plan is not evidence of completion.
 
@@ -18,7 +18,7 @@
 | G2 | 3 Dec 2026 | PASSED | `go test -race -count=1 -v ./agent/internal/orchestrator -run "TestP209_TwoSpecialistsRunConcurrently\|TestP209_PartialFailureWithFaultInjection"` passed (`3.856s`) |
 | G3 | 3 Dec 2026 | PASSED | Live Jira `CX-15` on `one-atlas-rixp.atlassian.net` with `fixtures/default/` attachments: `telemetry-specialist`, `logs-specialist`, and `runbook-specialist` all returned `SUCCEEDED` attributable findings in Rovo Chat |
 | G4 | 4 Dec 2026 | PASSED | Live Jira `CX-15` on `one-atlas-rixp.atlassian.net`: investigation -> `supported` Diagnosis -> `eligible` Proposal -> `INPUT_REQUIRED` -> `APPROVE CONFIRM-C7BF87 ACK notify-db-owner-notice` by `712020:0592c12f-8794-41df-9348-94d2ba64a226` -> Simulated Rollback (`release-2.8.1` -> `release-2.8.0`), plus `go run ./agent/cmd/e2e` & `go test -race -count=1 ./...` green |
-| G5 | 10 Dec 2026 | Pending | |
+| G5 | 10 Dec 2026 | PASSED | `go test -race -count=1 -v ./agent/internal/orchestrator -run TestTenRunReliability_P409` passed 10/10 runs (`5.35s`) covering Scenario A (full rollback + plain-language refusal + 13-entry audit) and Scenario B (Runbook Assessor crash & Logs Specialist crash blocking remediation safely) |
 | Feature freeze | 14 Dec 2026 | Pending | |
 | Internal submission | 20 Dec 2026 | Pending | |
 
@@ -26,6 +26,7 @@
 
 | Date | Task ID | Result | Evidence / command | Notes |
 |---|---|---|---|---|
+| 2026-12-12 | P4-09 | Ten-run reliability test (Gate G5) passed 10/10 runs | `go test -race -count=1 -v ./agent/internal/orchestrator -run TestTenRunReliability_P409` (`5.35s`), `go vet ./...`, & `go test -count=1 ./...` passing | Added `agent/internal/orchestrator/reliability_test.go` exercising 10 consecutive SQLite-backed A2A+Panel runs of Scenario A (full investigation -> plain-language rejection -> `APPROVE CONFIRM-... ACK notify-db-owner-notice` -> `WORKING` resume -> simulated rollback -> `done` panel + 13-entry audit) and Scenario B (`runbook-specialist` `FaultCrash` & `logs-specialist` `FaultCrash` -> `partial` panel + `proposalStatus=blocked`). Gate G5 marked PASSED. |
 | 2026-12-12 | P4-08 | Clean-install rehearsal (`[HUMAN]`) & `INPUT_REQUIRED` stream-resume fix | Public Forge Distribution link installed on `cpswastik31.atlassian.net` -> `PRODUCTION` Setup Wizard -> `CHECKOUT-3`; non-contributor + `production` Rovo flow verified on `one-atlas-rixp.atlassian.net`; `go vet ./...` & `go test -count=1 ./...` (13 pkgs) passing | Enabled Forge Distribution (`Sharing with anyone`, Jira), removed duplicate `development` installs, verified clean-site install (`CHECKOUT-3` with all 4 attachments) and non-contributor Rovo run. Rehearsal caught stale `INPUT_REQUIRED` `Task.Status.Message` replay on continuation (`agent/internal/a2a/handler.go`); fixed to emit `TASK_STATE_WORKING` with regression test `TestHandler_ResumeInputRequiredEmitsWorkingWithoutStaleMessage`. |
 | 2026-12-12 | P4-07 | Visual and accessibility polish across UI Kit Panel & Setup Wizard | `npm.cmd run build` (`admin.check.js`, `panel.check.js`) passing | Added accessible `label` attributes to all 4 `DynamicTable` views (`panel.jsx`), explicit `color.text` token contrast inside warning conflict boxes, `paddingBlockStart="space.150"` tab panel spacing, inline refresh `Spinner` + `iconBefore="refresh"` button affordances, and distinct per-action loading states (`Checking...`, `Loading Sample...`, `Resetting Sample...`) in `admin.jsx`. |
 | 2026-12-11 | P4-06 | Hosting hardening (`/healthz`, `/readyz`, & `docs/OPERATIONS-RUNBOOK.md`) | `go vet ./...`, `go run ./agent/cmd/e2e`, `go test -count=1 ./...` (13 pkgs including `agent/internal/health`) passing; external uptime monitor setup `[HUMAN]` pending | Added `Store.Ping(ctx)` (`MemoryStore`, `SQLiteStore`) and `agent/internal/health/` (`GET/HEAD /healthz` liveness + `GET/HEAD /readyz` verifying store ping, `FORGE_APP_ID`, and sample fixtures). Documented zero-spend 5-min external `/healthz` monitor, offline UI recovery (`panel.jsx`, `admin.jsx`), JWKS/env rotation, and post-submit rollback plan through 3 Feb 2027 in `docs/OPERATIONS-RUNBOOK.md`. |
