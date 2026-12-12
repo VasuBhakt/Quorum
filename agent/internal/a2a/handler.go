@@ -270,7 +270,14 @@ func (h *Handler) handleSendStreamingMessage(w http.ResponseWriter, r *http.Requ
 	var sub *subscriber
 	if resumingInputRequired {
 		sub = h.broker.SubscribeNew(taskID)
-		h.broker.Publish(taskID, StreamResponse{Task: sanitizeOutboundTask(activeTask)})
+		resumedTask := sanitizeOutboundTask(activeTask)
+		// Emit WORKING with a fresh status message on continuation so A2A clients
+		// (e.g. Rovo Chat) do not render the previous turn's INPUT_REQUIRED message.
+		resumedTask.Status = TaskStatus{
+			State:   TaskStateWorking,
+			Message: MakeMessage("ROLE_AGENT", "Processing approval response...", taskID, contextID),
+		}
+		h.broker.Publish(taskID, StreamResponse{Task: resumedTask})
 	} else {
 		initialTask := &Task{
 			ID:        taskID,

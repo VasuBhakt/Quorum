@@ -1388,3 +1388,67 @@ func TestHandler_SanitizesPanelSnapshotFromOutboundA2A(t *testing.T) {
 		t.Fatalf("expected backing store to retain panelSnapshot")
 	}
 }
+
+func TestHandler_ResumeInputRequiredEmitsWorkingWithoutStaleMessage(t *testing.T) {
+	store := a2a.NewMemoryTaskStore()
+	handler := a2a.NewHandler(store)
+
+	staleText := "Approval not accepted: missing required advisory acknowledgement: notify-db-owner-notice"
+	task := &a2a.Task{
+		ID:        "task-resume-stale",
+		ContextID: "ctx-resume-stale",
+		Status: a2a.TaskStatus{
+			State:   a2a.TaskStateInputRequired,
+			Message: a2a.MakeMessage("ROLE_AGENT", staleText, "task-resume-stale", "ctx-resume-stale"),
+		},
+	}
+	store.SaveTask(task)
+
+	handler.SetStreamRunner(func(_ context.Context, taskID, contextID string, _ a2a.InboundMessageParams, publish func(a2a.StreamResponse)) {
+		done := a2a.MakeMessage("ROLE_AGENT", "Simulated Remediation Complete", taskID, contextID)
+		_, _ = store.UpdateStatus(taskID, a2a.TaskStateCompleted, done)
+		publish(a2a.StreamResponse{
+			StatusUpdate: &a2a.StatusUpdateEvent{
+				TaskID:    taskID,
+				ContextID: contextID,
+				Status:    a2a.TaskStatus{State: a2a.TaskStateCompleted, Message: done},
+			},
+		})
+	})
+
+	reqStream := `{
+		"jsonrpc":"2.0",
+		"id":1,
+		"method":"SendStreamingMessage",
+		"params":{
+			"message":{
+				"messageId":"msg-resume-ok",
+				"contextId":"ctx-resume-stale",
+				"role":"ROLE_USER",
+				"parts":[{"text":"APPROVE CONFIRM-123456 ACK notify-db-owner-notice"}]
+			}
+		}
+	}`
+	w := newSyncSSEWriter(nil)
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/a2a/json-rpc", bytes.NewBufferString(reqStream)))
+
+	events := parseSSEEvents(t, w.BodyString())
+	if len(events) < 2 {
+		t.Fatalf("expected at least 2 SSE events, got %d (%s)", len(events), w.BodyString())
+	}
+	if events[0].Task == nil {
+		t.Fatalf("expected first event to be Task snapshot, got %+v", events[0])
+	}
+	if events[0].Task.Status.State != a2a.TaskStateWorking {
+		t.Fatalf("expected resumed Task snapshot state WORKING, got %s", events[0].Task.Status.State)
+	}
+	if events[0].Task.Status.Message != nil && len(events[0].Task.Status.Message.Parts) > 0 {
+		if strings.Contains(events[0].Task.Status.Message.Parts[0].Text, "Approval not accepted") {
+			t.Fatalf("stale INPUT_REQUIRED message leaked into resumed stream: %s", events[0].Task.Status.Message.Parts[0].Text)
+		}
+	}
+	last := events[len(events)-1]
+	if last.StatusUpdate == nil || last.StatusUpdate.Status.State != a2a.TaskStateCompleted {
+		t.Fatalf("expected final event to be COMPLETED, got %+v", last)
+	}
+}
