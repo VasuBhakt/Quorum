@@ -2,9 +2,16 @@
 
 > **Evidence before action.** A Jira-native incident investigator that shows what the evidence supports, what remains unknown, and whether the documented recovery path is applicable—before a human authorizes a simulated action.
 
-- **Competition:** Atlassian Codegeist 2026 (*Apps for Software Teams* / `rovo:agentConnector`)
-- **Team & Maintainer:** Solo Builder — **Swastik Bose** ([`@VasuBhakt`](https://github.com/VasuBhakt))
-- **Tags:** `atlassian-forge` · `rovo` · `a2a-1.0` · `jira` · `go` · `incident-response` · `deterministic-consensus` · `codegeist-2026`
+[![Competition](https://img.shields.io/badge/Atlassian_Codegeist-2026-0052CC?style=flat-square&logo=atlassian&logoColor=white)](https://developer.atlassian.com)
+[![Forge](https://img.shields.io/badge/Forge-rovo:agentConnector-2684FF?style=flat-square&logo=jira&logoColor=white)](forge-app/manifest.yml)
+[![Protocol](https://img.shields.io/badge/A2A-1.0_JSON--RPC_%2B_SSE-00875A?style=flat-square)](docs/01-ARCHITECTURE.md)
+[![Go](https://img.shields.io/badge/Go-1.22%2B-00ADD8?style=flat-square&logo=go&logoColor=white)](go.mod)
+[![Consensus](https://img.shields.io/badge/Evidence-Deterministic_Consensus-6554C0?style=flat-square)](docs/04-SPECIALISTS-AND-EVIDENCE.md)
+[![Safety](https://img.shields.io/badge/Remediation-Simulated_Only-FF8B00?style=flat-square)](docs/SETUP-GUIDE.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
+
+- 🏆 **Competition:** Atlassian Codegeist 2026 (*Apps for Software Teams* / `rovo:agentConnector`)
+- 👤 **Team & Maintainer:** Solo Builder — **Swastik Bose** ([`@VasuBhakt`](https://github.com/VasuBhakt))
 
 Quorum is a Jira-native remote incident investigation agent built with **Forge `rovo:agentConnector`** and **Agent2Agent (A2A) 1.0** over JSON-RPC 2.0 + Server-Sent Events (SSE).
 
@@ -93,3 +100,9 @@ cd forge-app && npm run build
 - [Master Plan](docs/02-MASTER-PLAN.md)
 - [Project Status & Gate Evidence](docs/STATUS.md)
 - [Architecture Decision Records](docs/DECISIONS.md)
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE) (`Copyright (c) 2026 Swastik Bose`).
