@@ -6,7 +6,7 @@ modules:
   rovo:agentConnector:
     - key: quorum-agent-connector
       name: Quorum
-      icon: resource:agent-resources;icons/noun-conveyor-belt-8405324.svg
+      icon: resource:agent-resources;icons/quorum-logo.svg
       description: Deterministic incident response and consensus network for Jira.
       productContexts:
         - jira
@@ -26,7 +26,7 @@ modules:
   jira:issuePanel:
     - key: quorum-issue-panel
       title: Quorum
-      icon: resource:agent-resources;icons/noun-conveyor-belt-8405324.svg
+      icon: resource:agent-resources;icons/quorum-logo.svg
       resource: issue-panel-ui
       render: native
       resolver:

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Quorum logo">
+  <defs>
+    <linearGradient id="quorum-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1F4D"/>
+      <stop offset="55%" stop-color="#0052CC"/>
+      <stop offset="100%" stop-color="#00875A"/>
+    </linearGradient>
+    <linearGradient id="quorum-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#B3D4FF"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded app badge -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#quorum-bg)"/>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2"/>
+
+  <!-- Outer Q ring -->
+  <circle cx="62" cy="62" r="34" fill="none" stroke="url(#quorum-ring)" stroke-width="11" stroke-linecap="round"/>
+
+  <!-- Q tail / consensus gate bar -->
+  <line x1="75" y1="75" x2="98" y2="98" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round"/>
+
+  <!-- Two independent specialist nodes converging -->
+  <circle cx="48" cy="54" r="6" fill="#4C9AFF"/>
+  <circle cx="76" cy="54" r="6" fill="#36B37E"/>
+  <path d="M51 58 L62 71 L73 58" fill="none" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="62" cy="71" r="5" fill="#FFFFFF"/>
+</svg>

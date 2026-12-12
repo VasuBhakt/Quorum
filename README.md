@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="forge-app/resources/icons/quorum-logo.svg" alt="Quorum logo" width="84" height="84" />
+</p>
+
 # Quorum
 
 > **Evidence before action.** A Jira-native incident investigator that shows what the evidence supports, what remains unknown, and whether the documented recovery path is applicable—before a human authorizes a simulated action.
